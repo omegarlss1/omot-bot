@@ -6,6 +6,7 @@ const { executarCorteCompleto } = require('../validators/corte');
 const { emitir, EVENTOS } = require('../events');
 const { criarCanaisTime } = require('../permissions');
 const { minimoTimesFormato } = require('./formatos');
+const { detectarDuplicidadeManual } = require('./torreControle');
 
 async function findCampeonatoPorCanalInscricao(canalId) {
   const campeonato = await Campeonato.findOne({ 'canais.inscricoes': canalId });
@@ -294,6 +295,19 @@ async function inscreverTimeCompleto({ guild, campeonato, capitao, nickCapitao, 
   return { time, dadosCapitao };
 }
 
+async function vincularManualAoDiscord({ timeId, telefone, discordUserId, organizadorId }) {
+  const tel = String(telefone || '').replace(/\D/g, '');
+  const time = await Time.findById(timeId);
+  if (!time) throw new InscricaoError('Time não encontrado.', 'INSCRICAO_TIME_NAO_ENCONTRADO');
+  const jogador = (time.jogadores || []).find((j) => String(j.telefone || '').replace(/\D/g, '') === tel
+    || String(j.userId) === `MANUAL_WHATSAPP_${tel}`);
+  if (!jogador) throw new InscricaoError('Jogador manual não encontrado neste time.', 'INSCRICAO_MANUAL_NAO_ENCONTRADO');
+  jogador.discordVinculadoId = String(discordUserId);
+  jogador.procuracaoResponsavelId = String(organizadorId);
+  await time.save();
+  return { time, jogador };
+}
+
 async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, telefone, rank, nomeTime }) {
   if (!campeonato) throw new InscricaoError('Campeonato não encontrado.', 'INSCRICAO_CAMP_NAO_ENCONTRADO');
   if (campeonato.status !== 'INSCRICOES_ABERTAS') {
@@ -313,7 +327,13 @@ async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, te
   }
 
   const userId = `MANUAL_WHATSAPP_${telefoneNormalizado}`;
-  const totalTimes = await Time.countDocuments({ campeonatoId: campeonato._id });
+  const timesExistentes = await Time.find({ campeonatoId: campeonato._id }).lean();
+  const duplicidade = detectarDuplicidadeManual(timesExistentes, { telefone: telefoneNormalizado, nick: nickSnapshot });
+  if (duplicidade?.tipo === 'telefone') {
+    throw new InscricaoError('Este WhatsApp já está inscrito neste campeonato.', 'INSCRICAO_MANUAL_DUPLICADA');
+  }
+  const pendenteRevisao = duplicidade?.tipo === 'nick';
+  const totalTimes = timesExistentes.filter((time) => time.statusInscricao !== 'PENDENTE_REVISAO' && time.statusInscricao !== 'RECUSADA').length;
   console.log(`[Limite] totalTimes=${totalTimes} limite=${campeonato.limiteInscricoes} campeonatoId=${campeonato._id}`);
   if (!campeonato.baseadoEmInscricoes && campeonato.limiteInscricoes) {
     if (totalTimes >= campeonato.limiteInscricoes) {
@@ -334,13 +354,29 @@ async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, te
     origem: 'WHATSAPP',
     telefone: telefoneNormalizado
   };
-  const time = await Time.create({
-    guildId: guild.id,
-    campeonatoId: campeonato._id,
-    capitaoId: userId,
-    jogadores: [jogador],
-    nome: nomeFinal
-  });
+  const jogadoresPorTime = Number(campeonato.maxJogadoresPorTime) || 1;
+  let time = null;
+  if (jogadoresPorTime > 1 && nomeTime) {
+    const incompleto = timesExistentes.find((existente) =>
+      String(existente.nome || '').toLowerCase() === String(nomeTime).trim().toLowerCase()
+      && (existente.jogadores || []).filter((j) => !j.isSubstituto).length < jogadoresPorTime
+      && existente.statusInscricao !== 'RECUSADA');
+    if (incompleto) {
+      jogador.isCapitao = false;
+      time = await Time.findByIdAndUpdate(incompleto._id, { $push: { jogadores: jogador } }, { new: true });
+    }
+  }
+  if (!time) {
+    time = await Time.create({
+      guildId: guild.id,
+      campeonatoId: campeonato._id,
+      capitaoId: userId,
+      jogadores: [jogador],
+      nome: nomeFinal,
+      statusInscricao: pendenteRevisao ? 'PENDENTE_REVISAO' : 'CONFIRMADA',
+      revisaoMotivo: pendenteRevisao ? `Nick parecido com inscrição existente (${duplicidade.nick}).` : null
+    });
+  }
   if (!campeonato.baseadoEmInscricoes && campeonato.limiteInscricoes && totalTimes + 1 === campeonato.limiteInscricoes) {
     campeonato.status = 'INSCRICOES_FECHADAS';
     await campeonato.save();
@@ -367,7 +403,7 @@ async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, te
     origem: 'manual'
   });
 
-  return { time, jogador };
+  return { time, jogador, pendenteRevisao, formacaoCompleta: (time.jogadores || []).filter((j) => !j.isSubstituto).length >= jogadoresPorTime };
 }
 
 async function fecharInscricoes(campeonatoId) {
@@ -455,6 +491,8 @@ module.exports = {
   inscreverCapitao,
   inscreverTimeCompleto,
   inscreverJogadorManual,
+  detectarDuplicidadeManual,
+  vincularManualAoDiscord,
   fecharInscricoes,
   executarCorte,
   definirFormato

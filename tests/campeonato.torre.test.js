@@ -46,3 +46,26 @@ test('paginar não trunca silenciosamente e mascara telefone', () => {
   assert.deepEqual([pagina.itens.length, pagina.totalPaginas, pagina.total], [5, 3, 25]);
   assert.equal(mascararTelefone('5511999999999'), '••• ••••-9999');
 });
+
+test('duplicidade manual por telefone e nick', () => {
+  process.env.TOKEN = process.env.TOKEN || 't';
+  process.env.MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost/test';
+  const { detectarDuplicidadeManual } = require('../src/features/campeonato/services/torreControle');
+  const times = [{ _id: 't1', jogadores: [{ nickSnapshot: 'Ána', telefone: '5511999999999' }] }];
+  assert.equal(detectarDuplicidadeManual(times, { telefone: '+55 11 99999-9999', nick: 'Outra' }).tipo, 'telefone');
+  assert.equal(detectarDuplicidadeManual(times, { telefone: '5511888888888', nick: 'ana' }).tipo, 'nick');
+  assert.equal(detectarDuplicidadeManual(times, { telefone: '5511888888888', nick: 'Bia' }), null);
+});
+
+test('jornada mostra caminho mesmo com adversário a definir', () => {
+  const { buildJornada } = require('../src/features/campeonato/services/jornada');
+  const time = { _id: 'a', nome: 'Azul', capitaoId: '111', jogadores: [{ userId: '111', nickSnapshot: 'Ana', isCapitao: true }] };
+  const jornada = buildJornada({
+    campeonato: { _id: '507f1f77bcf86cd799439011', nome: 'Ômega #21', rank: 'bronze', modo: '2v2' },
+    time,
+    partidas: [{ _id: 'p1', fase: 'Semifinal', rodada: 2, timeA: 'a', timeB: null, status: 'AGUARDANDO_CHECKIN', bracketMeta: { sourceB: { descricao: 'vencedor de Roxo x Preto' } } }],
+    times: [time]
+  });
+  assert.match(jornada.embeds[0].description, /vencedor de Roxo x Preto/);
+  assert.match(jornada.embeds[0].description, /Minha jornada|Caminho na chave/);
+});

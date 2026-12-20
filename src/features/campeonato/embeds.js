@@ -205,6 +205,7 @@ function embedPainelPartida({ partida, timeA, timeB }) {
     AGUARDANDO_CHECKIN: '⏳ Aguardando check-in',
     AGUARDANDO_PLACAR: '🔴 AO VIVO',
     AGUARDANDO_VALIDACAO: '🧾 Aguardando validação',
+    AGUARDANDO_REVISAO_WO: '⚖️ W.O. em revisão',
     EM_DISPUTA_ORGANIZADOR: '⚖️ Em análise',
     FINALIZADA: `✅ Finalizada — Vencedor: ${vencedor?.nome || 'definido'} (${placar})`,
     CANCELADA: '❌ Cancelada',
@@ -226,11 +227,26 @@ function embedPainelPartida({ partida, timeA, timeB }) {
       { type: 2, style: 2, label: 'Enviar Print', custom_id: 'btn_camp_enviar_print_' + partida._id, emoji: { name: '📸' } },
       { type: 2, style: 2, label: 'Abrir Thread', custom_id: 'btn_camp_abrir_thread_' + partida._id, emoji: { name: '💬' } }
     ];
+  const proximaAcao = (() => {
+    if (!timeA || !timeB) return 'Aguardando definição dos dois times.';
+    if (partida.status === 'AGUARDANDO_CHECKIN') {
+      const faltam = [
+        partida.checkIns?.timeA?.fez ? null : timeA.nome,
+        partida.checkIns?.timeB?.fez ? null : timeB.nome
+      ].filter(Boolean);
+      return faltam.length ? `Aguardando check-in de: ${faltam.join(', ')}.` : 'Check-in completo.';
+    }
+    if (partida.status === 'AGUARDANDO_PLACAR') return 'Partida liberada: jogar e enviar o placar com print.';
+    if (partida.status === 'AGUARDANDO_VALIDACAO') return 'Placar enviado: o outro lado valida ou contesta.';
+    if (partida.status === 'EM_DISPUTA_ORGANIZADOR') return 'Organizador decide a disputa do placar.';
+    if (partida.status === 'AGUARDANDO_REVISAO_WO') return 'Organizador revisa o W.O. (contato/procuração antes de decidir).';
+    return status;
+  })();
   return {
     embeds: [{
       title: `🕒 Partida #${numero} — ${horario}`,
       description: `**${timeA?.nome || 'A definir'}** ${checkA}  **${placar}**  **VS**  ${checkB} **${timeB?.nome || 'A definir'}**\n` +
-        `${timeTexto(timeA)}${timeTexto(timeA) && timeTexto(timeB) ? ' · ' : ''}${timeTexto(timeB)}`,
+        `${timeTexto(timeA)}${timeTexto(timeA) && timeTexto(timeB) ? ' · ' : ''}${timeTexto(timeB)}\n➡️ **Próxima ação:** ${proximaAcao}`,
       color: partida.status === 'AGUARDANDO_PLACAR' ? 0xE74C3C : encerrada ? 0x23A559 : 0x5865F2,
       footer: { text: `${status} · Fase ${partida.fase || 'R1'}` },
       ...(partida.duelos?.length ? {

@@ -84,6 +84,15 @@ const partidaSchema = new mongoose.Schema({
     decididoPor: { type: String, default: null },
     decisao: { type: String, default: null }
   },
+  historico: {
+    type: [{
+      tipo: { type: String, required: true },
+      por: { type: String, default: null },
+      motivo: { type: String, default: null },
+      em: { type: Date, default: Date.now }
+    }],
+    default: []
+  },
   criadoEm: { type: Date, default: Date.now }
 }, { timestamps: true });
 

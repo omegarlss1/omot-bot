@@ -165,7 +165,7 @@ async function recriarCanaisInscricoesPartidas(guild, categoriaId, rank, evento,
 
 async function criarCanaisTime(guild, categoria, time, jogadorIds = [], botUserId, modo = null) {
   const numJogadores = parseInt(modo) || 3;
-  if (numJogadores < 3) {
+  if (numJogadores < 2) { // canal oficial do time em 2x2/3v3; x1 usa thread/card
     return {};
   }
   const ids = [...new Set(jogadorIds.filter((id) => String(id).startsWith('MANUAL_WHATSAPP_') === false))];

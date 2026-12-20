@@ -217,7 +217,32 @@ function textoWhatsApp({ campeonato, partida, time, adversario, acao = 'check-in
       : 'A organização precisa da sua resposta sobre esta partida. Responde aqui, por favor.');
 }
 
+function normalizarNick(nick) {
+  return String(nick || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function detectarDuplicidadeManual(times, { telefone, nick }) {
+  const tel = String(telefone || '').replace(/\D/g, '');
+  const nickNorm = normalizarNick(nick);
+  for (const time of times) {
+    for (const jogador of time.jogadores || []) {
+      if (tel && String(jogador.telefone || '').replace(/\D/g, '') === tel) {
+        return { tipo: 'telefone', timeId: String(time._id), nick: jogador.nickSnapshot };
+      }
+    }
+  }
+  for (const time of times) {
+    for (const jogador of time.jogadores || []) {
+      if (nickNorm && normalizarNick(jogador.nickSnapshot) === nickNorm) {
+        return { tipo: 'nick', timeId: String(time._id), nick: jogador.nickSnapshot };
+      }
+    }
+  }
+  return null;
+}
+
 module.exports = {
+  detectarDuplicidadeManual,
   capitaoDoTime,
   origemLado,
   rotuloRegraCheckIn,

@@ -15,8 +15,10 @@ const { calcularClassificacao } = require('./services/classificacao');
 const { finalizarCampeonato, obterClassificacaoFinal, FinalizacaoError } = require('./services/finalizacao');
 const { cancelarCampeonato, reabrirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError } = require('./services/admin');
 const { notificarCampeao, anunciarNoCanal } = require('./services/notificacoes');
-const { resumoTorre, decidirCheckInVencido, origemLado, textoWhatsApp, capitaoDoTime } = require('./services/torreControle');
+const { resumoTorre, decidirCheckInVencido, origemLado, textoWhatsApp, capitaoDoTime, mascararTelefone } = require('./services/torreControle');
+const { atualizarJornadasCampeonato } = require('./services/jornada');
 const Campeonato = require('../../db/models/campeonato');
+const AjudaCampeonato = require('../../db/models/ajudaCampeonato');
 const Evento = require('../../db/models/evento');
 const Partida = require('../../db/models/partida');
 const Time = require('../../db/models/time');
@@ -64,7 +66,7 @@ function rotuloFasePainel(partida, campeonato, totalTimes) {
   return nomes[timesNaFase] || `Rodada ${rodada}`;
 }
 
-function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [] }) {
+function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [], ajudas = [] }) {
   const timesPorId = new Map(times.map((time) => [String(time._id), time]));
   const linhasInscritos = [];
   times.forEach((time, index) => {
@@ -98,7 +100,7 @@ function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [
     return `**${fase}** — ${timeA?.nome || 'A definir'} ${placar} ${timeB?.nome || 'A definir'}\nTime A: ${checkin('timeA', timeA)} | Time B: ${checkin('timeB', timeB)} · ${status}`;
   });
 
-  const torre = resumoTorre({ campeonato, times, partidas });
+  const torre = resumoTorre({ campeonato, times, partidas, ajudas });
   const linhasTorre = [
     `**Progresso:** ${torre.progresso.concluidas}/${torre.progresso.total} partidas concluídas · ${torre.progresso.times} time(s)`,
     `**Agora:** 🟢 ${torre.agora.aoVivo} ao vivo · 🟡 ${torre.agora.checkin} aguardando check-in · 🧾 ${torre.agora.validar} placar(es) p/ validar`,
@@ -163,11 +165,12 @@ async function atualizarPainelOrganizadorCampeonato(campeonatoId) {
 
   const canal = await clientPainelOrganizador.channels.fetch(campeonato.canais.organizador);
   if (!canal?.isTextBased?.()) throw new Error(`Canal do organizador inválido para o campeonato ${campeonatoId}.`);
-  const [times, partidas] = await Promise.all([
+  const [times, partidas, ajudas] = await Promise.all([
     Time.find({ campeonatoId: campeonato._id }).lean(),
-    Partida.find({ campeonatoId: campeonato._id }).sort({ rodada: 1, criadoEm: 1 }).lean()
+    Partida.find({ campeonatoId: campeonato._id }).sort({ rodada: 1, criadoEm: 1 }).lean(),
+    AjudaCampeonato.find({ campeonatoId: campeonato._id, status: 'ABERTA' }).lean().catch(() => [])
   ]);
-  const payload = buildPainelOrganizadorCampeonato({ campeonato, times, partidas });
+  const payload = buildPainelOrganizadorCampeonato({ campeonato, times, partidas, ajudas });
   let mensagem = await canal.messages.fetch(campeonato.painelOrganizador.fixaMessageId).catch((error) => {
     if (error?.code === 10008) return null;
     throw error;
@@ -550,6 +553,7 @@ function setCampeonatoClient(client) {
           campeonatoId = time?.campeonatoId;
         }
         solicitarAtualizacaoPainelOrganizador(campeonatoId);
+        if (campeonatoId) atualizarJornadasCampeonato(client, campeonatoId).catch(() => {});
       } catch (error) {
         console.error(`[campeonato.painel] falha ao localizar painel após ${nomeEvento}:`, error);
       }
@@ -1985,7 +1989,7 @@ async function onSubmitInscricaoWhatsApp(interaction) {
       nomeTime: ''
     });
     return interaction.editReply({
-      content: `✅ Jogador **${resultado.jogador.nickSnapshot}** inscrito via WhatsApp no time **${resultado.time.nome}**.`,
+      content: resultado.pendenteRevisao ? `📝 Inscrição de **${resultado.jogador.nickSnapshot}** recebida e pendente de revisão da organização (possível duplicidade).` : `✅ Jogador **${resultado.jogador.nickSnapshot}** inscrito via WhatsApp no time **${resultado.time.nome}**${resultado.formacaoCompleta ? '' : ' (time ainda incompleto)'}.`,
       components: []
     });
   } catch (error) {
@@ -2092,7 +2096,7 @@ async function onSubmitInscricaoManual(interaction) {
       telefone: interaction.fields.getTextInputValue('inscricao_manual_telefone'),
       nomeTime: interaction.fields.getTextInputValue('inscricao_manual_time')
     });
-    return interaction.editReply({ content: `Inscrição manual confirmada para **${resultado.jogador.nickSnapshot}**.` });
+    return interaction.editReply({ content: resultado.pendenteRevisao ? `📝 Inscrição manual de **${resultado.jogador.nickSnapshot}** pendente de revisão (nick parecido com inscrição existente). Aprove/recuse na torre de controle.` : `Inscrição manual confirmada para **${resultado.jogador.nickSnapshot}**${resultado.formacaoCompleta ? '' : ' (time ainda incompleto)'}.` });
   } catch (error) {
     if (InscricaoError && error instanceof InscricaoError) return safeReply(interaction, { content: error.message });
     console.error('[campeonato.inscricao_manual] erro:', error);
@@ -2220,6 +2224,22 @@ async function onBotaoTorre(interaction) {
     });
   }
 
+  if (acao === 'abrir_ajuda' || acao === 'resolver_ajuda') {
+    const ajuda = await AjudaCampeonato.findById(alvoId).lean();
+    if (!ajuda) return interaction.reply({ content: 'Pedido de ajuda não encontrado.', flags: 64 });
+    if (acao === 'resolver_ajuda') {
+      await AjudaCampeonato.updateOne({ _id: ajuda._id }, {
+        $set: { status: 'RESOLVIDA', resolvidoPor: interaction.user.id, resolvidoEm: new Date() }
+      });
+      solicitarAtualizacaoPainelOrganizador(ajuda.campeonatoId);
+      return interaction.reply({ content: '✅ Ajuda marcada como resolvida.', flags: 64 });
+    }
+    return interaction.reply({
+      content: ajuda.threadDiscordId ? `Thread de ajuda: <#${ajuda.threadDiscordId}>` : `Ajuda de <@${ajuda.solicitanteId}>: ${ajuda.resumo}`,
+      flags: 64
+    });
+  }
+
   const partida = await Partida.findById(alvoId).lean();
   if (!partida) return interaction.reply({ content: 'Partida não encontrada.', flags: 64 });
   const [campeonato, timeA, timeB] = await Promise.all([
@@ -2306,13 +2326,122 @@ async function onBotaoTorre(interaction) {
   return interaction.reply({ content: 'Ação ainda não disponível.', flags: 64 });
 }
 
-async function onBotaoBroadcast(interaction) {
-  if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
-  const modal = new ModalBuilder().setCustomId('modal_camp_broadcast').setTitle('Enviar broadcast');
+
+const cooldownChamarTime = new Map();
+async function onBotaoChamarTime(interaction) {
+  const timeId = interaction.customId.replace('btn_camp_chamar_time_', '');
+  const time = await Time.findById(timeId).lean();
+  if (!time) return interaction.reply({ content: 'Time não encontrado.', flags: 64 });
+  const souDoTime = (time.jogadores || []).some((j) => String(j.userId) === String(interaction.user.id));
+  if (!souDoTime && !temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Só quem é do time pode chamar o time.', flags: 64 });
+  }
+  const ultimo = cooldownChamarTime.get(timeId) || 0;
+  if (Date.now() - ultimo < 5 * 60 * 1000) {
+    return interaction.reply({ content: 'Calma: o time já foi chamado há pouco. Cooldown de 5 minutos.', flags: 64 });
+  }
+  cooldownChamarTime.set(timeId, Date.now());
+  const mencoes = (time.jogadores || [])
+    .filter((j) => origemLado({ jogadores: [j], capitaoId: j.userId }) === 'DISCORD')
+    .map((j) => `<@${j.userId}>`).join(' ');
+  const whats = (time.jogadores || []).filter((j) => origemLado({ jogadores: [j], capitaoId: j.userId }) === 'WHATSAPP')
+    .map((j) => j.nickSnapshot).join(', ');
+  await interaction.channel.send({
+    content: `📣 ${mencoes} — reunião do time **${time.nome || ''}**!${whats ? `\n📱 Avisar no WhatsApp: ${whats}` : ''}`
+  }).catch(() => {});
+  return interaction.reply({ content: 'Time chamado.', flags: 64 });
+}
+
+async function onBotaoAjudaCampeonato(interaction) {
+  const campeonatoId = interaction.customId.replace('btn_camp_ajuda_', '');
+  const modal = new ModalBuilder().setCustomId(`modal_camp_ajuda_${campeonatoId}`).setTitle('Preciso de ajuda');
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('ajuda_categoria').setLabel('Categoria (adversário, placar, acesso, rank, WhatsApp, outro)').setStyle(TextInputStyle.Short).setMaxLength(40).setRequired(true)
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('ajuda_resumo').setLabel('O que aconteceu?').setStyle(TextInputStyle.Paragraph).setMaxLength(500).setRequired(true)
+    )
+  );
+  return interaction.showModal(modal);
+}
+
+async function onSubmitAjudaCampeonato(interaction) {
+  const campeonatoId = interaction.customId.replace('modal_camp_ajuda_', '');
+  await interaction.deferReply({ flags: 64 });
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) return interaction.editReply({ content: 'Campeonato não encontrado.' });
+  const categoria = interaction.fields.getTextInputValue('ajuda_categoria').trim().slice(0, 40);
+  const resumo = interaction.fields.getTextInputValue('ajuda_resumo').trim().slice(0, 500);
+  const ajuda = await AjudaCampeonato.create({
+    guildId: interaction.guildId,
+    campeonatoId,
+    solicitanteId: interaction.user.id,
+    categoria,
+    resumo
+  });
+  let threadId = null;
+  try {
+    const canalOrg = campeonato.canais?.organizador
+      ? await interaction.client.channels.fetch(campeonato.canais.organizador).catch(() => null)
+      : null;
+    if (canalOrg?.threads?.create) {
+      const thread = await canalOrg.threads.create({
+        name: `ajuda-${categoria}`.slice(0, 90),
+        type: ChannelType.PrivateThread,
+        invitable: false,
+        reason: 'Ajuda de campeonato'
+      }).catch(() => canalOrg.threads.create({ name: `ajuda-${categoria}`.slice(0, 90), reason: 'Ajuda de campeonato' }));
+      threadId = thread.id;
+      await thread.members.add(interaction.user.id).catch(() => {});
+      await thread.send({
+        content: `🆘 **Ajuda — ${campeonato.nome}**\nSolicitante: <@${interaction.user.id}>\nCategoria: ${categoria}\n${resumo}\nOrganização: responda por aqui e resolva na torre de controle.`
+      }).catch(() => {});
+      await AjudaCampeonato.updateOne({ _id: ajuda._id }, { $set: { threadDiscordId: threadId } });
+    }
+  } catch (error) {
+    console.error('[campeonato.ajuda]', error.message);
+  }
+  solicitarAtualizacaoPainelOrganizador(campeonatoId);
+  return interaction.editReply({
+    content: threadId
+      ? `🆘 Pedido registrado. A organização foi chamada na thread <#${threadId}>.`
+      : '🆘 Pedido registrado na fila do organizador.'
+  });
+}
+
+const MODELOS_BROADCAST = {
+  inscricoes_fechando: '⏳ Inscrições fechando! Garanta sua vaga no painel de inscrições.',
+  chave_gerada: '🏆 Chave gerada! Veja seu confronto no canal do seu time (Minha jornada).',
+  checkin_aberto: '✅ Check-in aberto! Capitães, confirmem presença no card da partida.',
+  atraso_fase: '⚠️ A fase atrasou um pouco. Aguardem o novo horário aqui nos avisos.',
+  semifinal_final: '🔥 Semifinal/final chegando! Confiram horário e check-in.',
+  campeao: '🏆 Temos campeão! Obrigado a todos que jogaram.'
+};
+
+async function onSelectPublicoBroadcast(interaction) {
+  const publico = interaction.values[0];
+  const modal = new ModalBuilder().setCustomId(`modal_camp_broadcast_${publico}`).setTitle('Enviar broadcast');
   modal.addComponents(new ActionRowBuilder().addComponents(
-    new TextInputBuilder().setCustomId('broadcast_mensagem').setLabel('Mensagem para os canais do campeonato').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true)
+    new TextInputBuilder().setCustomId('broadcast_mensagem').setLabel('Mensagem (ou nome do modelo)').setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true)
   ));
   return interaction.showModal(modal);
+}
+
+async function onBotaoBroadcast(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  return interaction.reply({
+    content: 'Broadcast para quem? Modelos prontos: ' + Object.keys(MODELOS_BROADCAST).join(', ') + ' — digite o nome do modelo ou a mensagem livre no próximo passo.',
+    components: [new ActionRowBuilder().addComponents(
+      new StringSelectMenuBuilder().setCustomId('select_camp_broadcast_publico').setPlaceholder('Escolha o público').addOptions([
+        { label: 'Todos os inscritos', value: 'todos' },
+        { label: 'Só capitães', value: 'capitaes' },
+        { label: 'Só quem não fez check-in', value: 'sem_checkin' },
+        { label: 'Só manuais/WhatsApp (texto p/ copiar)', value: 'manuais' }
+      ])
+    )],
+    flags: 64
+  });
 }
 
 async function onSelectCheckInOrganizador(interaction) {
@@ -2334,7 +2463,9 @@ async function onSubmitBroadcast(interaction) {
   await interaction.deferReply({ flags: 64 });
   const campeonato = await findCampeonatoPorCanal(interaction.channelId);
   if (!campeonato) return interaction.editReply({ content: 'Campeonato nao encontrado neste canal.' });
-  const mensagem = interaction.fields.getTextInputValue('broadcast_mensagem').trim();
+  const publico = interaction.customId.replace('modal_camp_broadcast_', '') || 'todos';
+  const textoDigitado = interaction.fields.getTextInputValue('broadcast_mensagem').trim();
+  const mensagem = MODELOS_BROADCAST[textoDigitado] || textoDigitado;
   const canalAvisosId = campeonato.canais?.avisos;
   if (!canalAvisosId) {
     return interaction.editReply({ content: 'Este campeonato não tem canal de avisos configurado.' });
@@ -2344,8 +2475,34 @@ async function onSubmitBroadcast(interaction) {
     if (!canalAvisos?.isTextBased?.()) {
       return interaction.editReply({ content: 'O canal de avisos não está disponível para envio.' });
     }
-    await canalAvisos.send({ content: `📣 **Broadcast da organização — ${campeonato.rank.toUpperCase()}**\n${mensagem}` });
-    return interaction.editReply({ content: `Broadcast enviado somente para <#${canalAvisosId}>.` });
+    const timesBroadcast = await Time.find({ campeonatoId: campeonato._id }).lean();
+    let mencoes = '';
+    let textoCopiar = '';
+    if (publico === 'capitaes' || publico === 'todos') {
+      mencoes = timesBroadcast.map((time) => {
+        const capitao = capitaoDoTime(time);
+        return capitao && origemLado(time) === 'DISCORD' ? `<@${capitao.userId}>` : null;
+      }).filter(Boolean).join(' ');
+    }
+    if (publico === 'sem_checkin') {
+      const partidasAbertas = await Partida.find({ campeonatoId: campeonato._id, status: 'AGUARDANDO_CHECKIN' }).lean();
+      const idsSem = new Set();
+      for (const partida of partidasAbertas) {
+        if (!partida.checkIns?.timeA?.fez && partida.timeA) idsSem.add(String(partida.timeA));
+        if (!partida.checkIns?.timeB?.fez && partida.timeB) idsSem.add(String(partida.timeB));
+      }
+      mencoes = timesBroadcast.filter((time) => idsSem.has(String(time._id))).map((time) => {
+        const capitao = capitaoDoTime(time);
+        return capitao && origemLado(time) === 'DISCORD' ? `<@${capitao.userId}>` : null;
+      }).filter(Boolean).join(' ');
+    }
+    if (publico === 'manuais') {
+      textoCopiar = timesBroadcast.flatMap((time) => (time.jogadores || [])
+        .filter((j) => origemLado({ jogadores: [j], capitaoId: j.userId }) === 'WHATSAPP')
+        .map((j) => `📱 ${j.nickSnapshot}: ${mensagem}`)).join('\n');
+    }
+    await canalAvisos.send({ content: `📣 **Broadcast da organização — ${campeonato.rank.toUpperCase()}** (${publico})\n${mencoes ? `${mencoes}\n` : ''}${mensagem}` });
+    return interaction.editReply({ content: `Broadcast (${publico}) enviado para <#${canalAvisosId}>.${textoCopiar ? `\n\nTextos para WhatsApp:\n${textoCopiar}` : ''}` });
   } catch (error) {
     console.error(`[campeonato.broadcast] falha ao enviar no canal de avisos ${canalAvisosId}:`, error);
     return interaction.editReply({ content: 'Não foi possível enviar o broadcast no canal de avisos deste rank.' });
@@ -3849,13 +4006,7 @@ async function onPainelOrganizadorTab(interaction) {
       const lotado = campeonato.status === 'INSCRICOES_FECHADAS' && campeonato.limiteInscricoes && totalInscritos >= campeonato.limiteInscricoes;
       const footerText = lotado ? '🔒 LOTADO' : (limite ? `Inscritos: ${totalInscritos}/${limite}` : `Total: ${totalInscritos} time(s)`);
 
-      const formatarTelefone = (tel) => {
-        if (!tel) return '—';
-        const digits = String(tel).replace(/\D/g, '');
-        if (digits.length <= 2) return digits;
-        if (digits.length <= 7) return `${digits.slice(0, 2)} ${digits.slice(2)}`;
-        return `${digits.slice(0, 2)} ${digits.slice(2, digits.length - 4)}-${digits.slice(-4)}`;
-      };
+      const formatarTelefone = (tel) => (tel ? mascararTelefone(tel) : '—');
 
       const mencionar = (j) => {
         if (j.origem === 'WHATSAPP' || String(j.userId || '').startsWith('MANUAL_WHATSAPP_')) {
@@ -4956,8 +5107,12 @@ function register(registry) {
   registry.button('btn_camp_ver_bracket', onBotaoVerBracket);
   registry.button(/^btn_camp_ver_bracket_[a-f0-9]{24}$/, onBotaoVerBracket);
   registry.button(/^btn_camp_torre_[a-z_]+_[a-f0-9]{24}$/, onBotaoTorre);
+  registry.button(/^btn_camp_chamar_time_[a-f0-9]{24}$/, onBotaoChamarTime);
   registry.button('btn_camp_broadcast', onBotaoBroadcast);
-  registry.modal('modal_camp_broadcast', onSubmitBroadcast);
+  registry.select('select_camp_broadcast_publico', onSelectPublicoBroadcast);
+  registry.modal(/^modal_camp_broadcast(_[a-z_]+)?$/, onSubmitBroadcast);
+  registry.button(/^btn_camp_ajuda_[a-f0-9]{24}$/, onBotaoAjudaCampeonato);
+  registry.modal(/^modal_camp_ajuda_[a-f0-9]{24}$/, onSubmitAjudaCampeonato);
   registry.button(/^btn_camp_finalizar_[a-f0-9]{24}$/, onBotaoFinalizar);
   registry.button(/^btn_camp_cancelar_[a-f0-9]{24}$/, onBotaoCancelar);
   registry.modal(/^modal_cancelar_campeonato_[a-f0-9]{24}$/, onSubmitCancelarCampeonato);
