@@ -233,7 +233,7 @@ test('preview do bracket envia ActionRows sem aninhamento extra', async () => {
   }
 });
 
-test('painel de rank arquivado não oferece ações administrativas', () => {
+test('painel de campeonato arquivado só oferece restaurar (reversível)', () => {
   comEnv({}, () => {
     const { buildPainelOrganizadorCampeonato } = require('../src/features/campeonato/interactions');
     const painel = buildPainelOrganizadorCampeonato({
@@ -245,8 +245,9 @@ test('painel de rank arquivado não oferece ações administrativas', () => {
         arquivado: true
       }
     });
-    assert.match(painel.embeds[3].title, /Rank arquivado/);
-    assert.equal(painel.components.length, 0);
+    assert.match(painel.embeds[3].title, /Campeonato arquivado/);
+    assert.equal(painel.components.length, 1);
+    assert.equal(painel.components[0].toJSON().components[0].custom_id, 'btn_camp_restaurar_campeonato_campeonato-id');
   });
 });
 

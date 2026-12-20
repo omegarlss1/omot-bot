@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const config = require('../../config');
 const Campeonato = require('../../db/models/campeonato');
 const { publicarPainelInscricao } = require('../../features/campeonato/interactions');
@@ -10,7 +10,8 @@ function temPermissaoOrganizador(member) {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('publicar-inscricoes')
-    .setDescription('Publica novamente o painel de inscrição dos campeonatos abertos'),
+    .setDescription('Publica novamente o painel de inscrição dos campeonatos abertos')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
 
   async execute(interaction) {
     if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps ou administradores.', flags: 64 });

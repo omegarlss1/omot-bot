@@ -97,17 +97,18 @@ function embedCentralCampeonatos() {
   return {
     embeds: [{
       title: '🏆 Central de Campeonatos',
-      description: '**Crie e gerencie seus campeonatos em 2 minutos.**\n\nOrganize inscrições, partidas e premiações sem sair do Discord.',
+      description: '**Crie e gerencie os campeonatos da Ômega.**\n\nInscrições, partidas e fases finais sem sair do Discord. Arquivar preserva o histórico e pode ser desfeito.',
       color: 0xFFD700,
       thumbnail: { url: 'attachment://trofeu_dourado.png' },
       footer: {
-        text: 'Ômega Bot • Painel fixo • /painel_campeonato',
+        text: 'Ômot • Central de Campeonatos • painel único da organização',
         icon_url: 'attachment://omega_logo.png'
       }
     }],
     components: [[
       { type: 2, style: 3, label: '＋ Criar Novo Campeonato', emoji: { name: '🏆' }, custom_id: 'criar_campeonato' },
-      { type: 2, style: 4, label: '🗑️ Excluir Campeonato', emoji: { name: '🗑️' }, custom_id: 'btn_camp_excluir_campeonato_menu' }
+      { type: 2, style: 2, label: '📦 Arquivar campeonato', emoji: { name: '📦' }, custom_id: 'btn_camp_arquivar_menu' },
+      { type: 2, style: 2, label: '♻️ Restaurar arquivado', emoji: { name: '♻️' }, custom_id: 'btn_camp_restaurar_menu' }
     ]]
   };
 }
@@ -377,7 +378,7 @@ function embedPainelAdmin({ campeonato, totalTimes = 0 }) {
       { type: 2, style: 2, label: '⚙️ Editar', custom_id: 'btn_camp_editar_config_' + campeonato._id, emoji: { name: '⚙️' } },
       { type: 2, style: 3, label: '🏁 Finalizar', custom_id: 'btn_camp_finalizar_' + campeonato._id, emoji: { name: '🏁' } },
       { type: 2, style: 4, label: '⛔ Cancelar', custom_id: 'btn_camp_cancelar_' + campeonato._id, emoji: { name: '⛔' } },
-      { type: 2, style: 4, label: '🗑️ Excluir', custom_id: 'btn_camp_excluir_campeonato_' + campeonato._id, emoji: { name: '🗑️' } }
+      { type: 2, style: 2, label: '📦 Arquivar', custom_id: 'btn_camp_arquivar_campeonato_' + campeonato._id, emoji: { name: '📦' } }
     ]);
   } else {
     botoes.push([

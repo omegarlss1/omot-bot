@@ -14,7 +14,7 @@ const { enviarPlacar, validarPlacar, parsePlacar, PlacarError } = require('./ser
 const { placarEhValido } = require('./validators/placar');
 const { calcularClassificacao } = require('./services/classificacao');
 const { finalizarCampeonato, obterClassificacaoFinal, FinalizacaoError } = require('./services/finalizacao');
-const { cancelarCampeonato, reabrirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError } = require('./services/admin');
+const { cancelarCampeonato, reabrirCampeonato, arquivarCampeonato, desarquivarCampeonato, excluirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError } = require('./services/admin');
 const { notificarCampeao, anunciarNoCanal } = require('./services/notificacoes');
 const { resumoTorre, decidirCheckInVencido, origemLado, textoWhatsApp, capitaoDoTime, mascararTelefone } = require('./services/torreControle');
 const { atualizarJornadasCampeonato } = require('./services/jornada');
@@ -129,11 +129,13 @@ function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [
   const admin = campeonato.arquivado
     ? {
       embeds: [{
-        title: '📦 Rank arquivado',
-        description: 'As inscrições e partidas deste rank foram removidas dos canais. Os dados históricos foram preservados.',
+        title: '📦 Campeonato arquivado',
+        description: 'Histórico, canais, partidas e inscrições preservados. Arquivar é reversível: restaure quando quiser voltar a operar este campeonato.',
         color: 0x808080
       }],
-      components: []
+      components: [[
+        { type: 2, style: 1, label: '♻️ Restaurar campeonato', custom_id: 'btn_camp_restaurar_campeonato_' + campeonato._id, emoji: { name: '♻️' } }
+      ]]
     }
     : embedPainelAdmin({ campeonato, totalTimes: times.length });
   return {
@@ -2206,9 +2208,138 @@ async function onSubmitInscricaoManual(interaction) {
   }
 }
 
-async function onSelectExcluirCampeonato(interaction) {
+function ehAdministrador(member) {
+  return Boolean(member?.permissions?.has?.('Administrator'));
+}
+
+async function listarCampeonatosDoOrganizador(interaction, { arquivado }) {
+  const eventos = await Evento.find({ guildId: interaction.guildId, organizadorId: interaction.user.id }).select('_id nome').lean();
+  const campeonatos = await Campeonato.find({
+    eventoId: { $in: eventos.map((evento) => evento._id) },
+    arquivado: arquivado ? true : { $ne: true }
+  }).sort({ criadoEm: -1 }).lean();
+  return { eventos, campeonatos };
+}
+
+async function onMenuArquivarOuRestaurar(interaction, arquivado) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps ou administradores.', flags: 64 });
+  }
+  const { eventos, campeonatos } = await listarCampeonatosDoOrganizador(interaction, { arquivado });
+  if (!campeonatos.length) {
+    return interaction.reply({
+      content: arquivado
+        ? 'Você não tem campeonatos arquivados para restaurar.'
+        : 'Você não tem campeonatos ativos para arquivar.',
+      flags: 64
+    });
+  }
+  const eventosMap = new Map(eventos.map((evento) => [String(evento._id), evento]));
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(arquivado ? 'select_restaurar_campeonato' : 'select_arquivar_campeonato')
+    .setPlaceholder(arquivado ? 'Selecione o campeonato para restaurar' : 'Selecione o campeonato para arquivar')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(campeonatos.slice(0, 25).map((campeonato) => ({
+      label: String(campeonato.nome).slice(0, 100),
+      value: String(campeonato._id),
+      description: `${eventosMap.get(String(campeonato.eventoId))?.nome || 'Evento'} · ${campeonato.status}`.slice(0, 100)
+    })));
+  return interaction.reply({
+    content: arquivado
+      ? '♻️ Selecione o campeonato arquivado para restaurar. Ele volta a operar com o histórico intacto.'
+      : '📦 Selecione o campeonato para arquivar. O histórico é preservado e dá para restaurar depois — nada é excluído.',
+    components: [new ActionRowBuilder().addComponents(menu)],
+    flags: 64
+  });
+}
+
+async function onSelectArquivarOuRestaurar(interaction, arquivado) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps ou administradores.', flags: 64 });
+  }
+  const campeonatoId = interaction.values[0];
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) return interaction.update({ content: 'Campeonato não encontrado.', components: [] });
+  return interaction.update({
+    content: arquivado
+      ? `♻️ Restaurar **${campeonato.nome}**? Ele volta a operar com inscrições, partidas e canais como estavam.`
+      : `📦 Arquivar **${campeonato.nome}**? Histórico, canais e partidas são preservados e você pode restaurar depois.`,
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${arquivado ? 'btn_confirmar_restaurar' : 'btn_confirmar_arquivar'}_${campeonatoId}`)
+        .setLabel(arquivado ? 'Restaurar' : 'Arquivar')
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('btn_cancelar_arquivar_restaurar').setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
+    )]
+  });
+}
+
+async function onConfirmarArquivarOuRestaurar(interaction, arquivado) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps ou administradores.', flags: 64 });
+  }
+  const prefixo = arquivado ? 'btn_confirmar_restaurar_' : 'btn_confirmar_arquivar_';
+  const campeonatoId = interaction.customId.replace(prefixo, '');
+  if (!/^[a-f0-9]{24}$/.test(campeonatoId)) {
+    return interaction.update({ content: 'ID inválido.', components: [] });
+  }
+  try {
+    if (arquivado) await desarquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
+    else await arquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
+  } catch (error) {
+    if (error instanceof AdminError) return interaction.update({ content: error.message, components: [] });
+    console.error('[campeonato.arquivar] erro:', error);
+    return interaction.update({ content: 'Não foi possível concluir. Tente de novo.', components: [] });
+  }
+  solicitarAtualizacaoPainelOrganizador(campeonatoId);
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  return interaction.update({
+    content: arquivado
+      ? `♻️ **${campeonato?.nome || 'Campeonato'}** restaurado.`
+      : `📦 **${campeonato?.nome || 'Campeonato'}** arquivado. Para desfazer: Central → Restaurar arquivado.`,
+    components: []
+  });
+}
+
+async function onBotaoArquivarPainel(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.match(/^btn_camp_arquivar_campeonato_([a-f0-9]{24})$/)?.[1];
+  if (!campeonatoId) return interaction.reply({ content: 'ID inválido.', flags: 64 });
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) return interaction.reply({ content: 'Campeonato não encontrado.', flags: 64 });
+  return interaction.reply({
+    content: `📦 Arquivar **${campeonato.nome}**? Histórico, canais e partidas são preservados e você pode restaurar depois pela Central.`,
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`btn_confirmar_arquivar_${campeonatoId}`).setLabel('Arquivar').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('btn_cancelar_arquivar_restaurar').setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
+    )],
+    flags: 64
+  });
+}
+
+async function onBotaoRestaurarPainel(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.match(/^btn_camp_restaurar_campeonato_([a-f0-9]{24})$/)?.[1];
+  if (!campeonatoId) return interaction.reply({ content: 'ID inválido.', flags: 64 });
+  try {
+    await desarquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
+  } catch (error) {
+    if (error instanceof AdminError) return interaction.reply({ content: error.message, flags: 64 });
+    console.error('[campeonato.restaurar] erro:', error);
+    return interaction.reply({ content: 'Não foi possível restaurar.', flags: 64 });
+  }
+  solicitarAtualizacaoPainelOrganizador(campeonatoId);
+  return interaction.reply({ content: '♻️ Campeonato restaurado.', flags: 64 });
+}
+
+async function onSelectExcluirCampeonato(interaction) {
+  if (!ehAdministrador(interaction.member)) {
+    return interaction.reply({ content: 'Exclusão definitiva é ferramenta de administrador. Para encerrar um campeonato, use Arquivar na Central — é reversível e preserva o histórico.', flags: 64 });
   }
   const campeonatosSelecionados = interaction.values;
   const chave = `${interaction.user.id}:${Date.now()}`;
@@ -2223,8 +2354,8 @@ async function onSelectExcluirCampeonato(interaction) {
 }
 
 async function onConfirmarExclusao(interaction) {
-  if (!temPermissaoOrganizador(interaction.member)) {
-    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  if (!ehAdministrador(interaction.member)) {
+    return interaction.reply({ content: 'Exclusão definitiva é ferramenta de administrador.', flags: 64 });
   }
   await interaction.deferUpdate();
   const chave = interaction.customId.replace('btn_confirmar_exclusao_', '');
@@ -4035,8 +4166,8 @@ async function onExcluirCampeonatoPanel(interaction) {
   const match = interaction.customId.match(/^btn_camp_excluir_campeonato_([a-f0-9]{24})$/);
   if (!match) return interaction.reply({ content: 'ID inválido.', flags: 64 });
   const cid = match[1];
-  if (!temPermissaoOrganizador(interaction.member)) {
-    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  if (!ehAdministrador(interaction.member)) {
+    return interaction.reply({ content: 'Exclusão definitiva é ferramenta de administrador. Use 📦 Arquivar no painel do organizador — é reversível e preserva o histórico.', flags: 64 });
   }
   return interaction.reply({
     content: '⚠️ Tem certeza que deseja excluir este campeonato? Esta ação é definitiva e remove canais, partidas e inscrições.',
@@ -4052,8 +4183,8 @@ async function onConfirmarExcluirCampeonatoPanel(interaction) {
   const match = interaction.customId.match(/^btn_confirmar_excluir_campeonato_([a-f0-9]{24})$/);
   if (!match) return interaction.reply({ content: 'ID inválido.', flags: 64 });
   const cid = match[1];
-  if (!temPermissaoOrganizador(interaction.member)) {
-    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  if (!ehAdministrador(interaction.member)) {
+    return interaction.reply({ content: 'Exclusão definitiva é ferramenta de administrador.', flags: 64 });
   }
   await interaction.deferUpdate();
   try {
@@ -5153,35 +5284,18 @@ async function onTrocarCapitao(interaction) {
 function register(registry) {
   registry.button('btn_campeonato_criar', onAbrirPainelCriacao);
   registry.button('criar_campeonato', onAbrirPainelCriacao);
-  registry.button('btn_camp_excluir_campeonato_menu', async (interaction) => {
-    const { temPermissaoOrganizador } = require('../../bot/commands/excluir-campeonato');
-    if (!temPermissaoOrganizador || !temPermissaoOrganizador(interaction.member)) {
-      return interaction.reply({ content: '? Apenas `@OrganizadorCamps` ou administradores podem excluir campeonatos.', flags: 64 });
-    }
-    const Evento = require('../../db/models/evento');
-    const Campeonato = require('../../db/models/campeonato');
-    const eventos = await Evento.find({ guildId: interaction.guildId, organizadorId: interaction.user.id }).select('_id nome').lean();
-    const campeonatos = await Campeonato.find({ eventoId: { $in: eventos.map((evento) => evento._id) } }).sort({ criadoEm: -1 }).lean();
-    if (!campeonatos.length) {
-      return interaction.reply({ content: 'Você não possui campeonatos criados para excluir.', flags: 64 });
-    }
-    const eventosMap = new Map(eventos.map((evento) => [String(evento._id), evento]));
-    const menu = new StringSelectMenuBuilder()
-      .setCustomId('select_excluir_campeonato')
-      .setPlaceholder('Selecione o campeonato que deseja excluir')
-      .setMinValues(1)
-      .setMaxValues(Math.min(campeonatos.length, 25))
-      .addOptions(campeonatos.slice(0, 25).map((campeonato) => ({
-        label: String(campeonato.nome).slice(0, 100),
-        value: String(campeonato._id),
-        description: `${eventosMap.get(String(campeonato.eventoId))?.nome || 'Evento'} - ${campeonato.status}`.slice(0, 100)
-      })));
-    return interaction.reply({
-      content: '?? Selecione um ou mais campeonatos criados por você. A exclusão será definitiva.',
-      components: [new ActionRowBuilder().addComponents(menu)],
-      flags: 64
-    });
-  });
+  // Cópias antigas da Central ainda têm o botão Excluir: ele agora abre o
+  // fluxo de arquivar (reversível), nunca a exclusão definitiva.
+  registry.button('btn_camp_excluir_campeonato_menu', (interaction) => onMenuArquivarOuRestaurar(interaction, false));
+  registry.button('btn_camp_arquivar_menu', (interaction) => onMenuArquivarOuRestaurar(interaction, false));
+  registry.button('btn_camp_restaurar_menu', (interaction) => onMenuArquivarOuRestaurar(interaction, true));
+  registry.select('select_arquivar_campeonato', (interaction) => onSelectArquivarOuRestaurar(interaction, false));
+  registry.select('select_restaurar_campeonato', (interaction) => onSelectArquivarOuRestaurar(interaction, true));
+  registry.button(/^btn_confirmar_arquivar_[a-f0-9]{24}$/, (interaction) => onConfirmarArquivarOuRestaurar(interaction, false));
+  registry.button(/^btn_confirmar_restaurar_[a-f0-9]{24}$/, (interaction) => onConfirmarArquivarOuRestaurar(interaction, true));
+  registry.button('btn_cancelar_arquivar_restaurar', (interaction) => interaction.update({ content: 'Cancelado — nada mudou.', components: [] }));
+  registry.button(/^btn_camp_arquivar_campeonato_[a-f0-9]{24}$/, onBotaoArquivarPainel);
+  registry.button(/^btn_camp_restaurar_campeonato_[a-f0-9]{24}$/, onBotaoRestaurarPainel);
   registry.button('btn_novo_campeonato', onAbrirPainelCriacao);
   // FLUXO 2 - Config panel
   registry.modal('modal_dados_campeonato', onSubmitConfigDados);

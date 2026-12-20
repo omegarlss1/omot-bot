@@ -10,7 +10,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('campeonatos-abertos')
     .setDescription('Lista campeonatos com inscrições abertas')
-    .setDefaultMemberPermissions(null),
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
 
   async execute(interaction) {
     if (!temPermissaoOrganizador(interaction.member)) {

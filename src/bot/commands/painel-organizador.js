@@ -41,7 +41,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('painel-organizador')
     .setDescription('Posta o painel do organizador V3 no canal atual')
-    .setDefaultMemberPermissions(null),
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels),
 
   async execute(interaction) {
     if (!temPermissaoOrganizador(interaction.member)) {

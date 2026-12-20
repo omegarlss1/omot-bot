@@ -4,6 +4,7 @@ const path = require('node:path');
 const sharp = require('sharp');
 const { embedCentralCampeonatos } = require('../../features/campeonato/embeds');
 const config = require('../../config');
+const PainelCentralCampeonatos = require('../../db/models/painelCentralCampeonatos');
 
 const ASSET_DIR = path.join(__dirname, '..', '..', 'features', 'campeonato', 'assets');
 
@@ -41,8 +42,8 @@ async function buildPayload() {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('painel-campeonato')
-    .setDescription('Posta o painel de criação de campeonato no canal atual')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setDescription('Publica ou atualiza a Central de Campeonatos (painel único)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels)
     .addBooleanOption((opt) => opt
       .setName('silencioso')
       .setDescription('Não envia confirmação efêmera (default: false)')
@@ -59,8 +60,32 @@ module.exports = {
     await interaction.deferReply({ flags: 64 });
     try {
       const payload = await buildPayload();
-      await interaction.channel.send(payload);
-      return interaction.deleteReply().catch(() => {});
+      // Um único painel Central vivo: se já existe um registrado e a
+      // mensagem continua no servidor, atualiza ela no lugar em vez de
+      // postar outra cópia. Para mover de canal, apague a mensagem antiga
+      // e rode o comando no canal novo.
+      const registro = await PainelCentralCampeonatos.findOne({ guildId: interaction.guildId }).catch(() => null);
+      if (registro) {
+        const canal = await interaction.guild.channels.fetch(registro.canalId).catch(() => null);
+        const mensagem = canal?.messages
+          ? await canal.messages.fetch(registro.mensagemId).catch(() => null)
+          : null;
+        if (mensagem) {
+          await mensagem.edit(payload);
+          return interaction.editReply({
+            content: `✅ Central de Campeonatos atualizada no painel existente: ${mensagem.url}`
+          });
+        }
+      }
+      const mensagem = await interaction.channel.send(payload);
+      await PainelCentralCampeonatos.findOneAndUpdate(
+        { guildId: interaction.guildId },
+        { $set: { canalId: interaction.channelId, mensagemId: mensagem.id } },
+        { upsert: true }
+      );
+      return interaction.editReply({
+        content: `✅ Central de Campeonatos publicada: ${mensagem.url}`
+      });
     } catch (err) {
       console.error('ERRO /painel-campeonato:', err);
       return interaction.editReply({ content: `❌ Erro: ${err.message}`, flags: 64 });

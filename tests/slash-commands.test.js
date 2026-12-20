@@ -64,8 +64,9 @@ test('slash /painel-campeonato', async (t) => {
       const cmd = require('../src/bot/commands/painel-campeonato');
       const json = cmd.data.toJSON();
       assert.equal(json.name, 'painel-campeonato');
-      assert.match(json.description, /painel/);
-      assert.equal(json.default_member_permissions, String(1n << 3n));
+      assert.match(json.description, /Central de Campeonatos/);
+      // ManageChannels: proxy do cargo organizador; membro comum não vê.
+      assert.equal(json.default_member_permissions, String(1n << 4n));
       assert.equal(json.options.length, 1);
       assert.equal(json.options[0].name, 'silencioso');
       assert.equal(json.options[0].type, 5);
@@ -79,25 +80,24 @@ test('slash /painel-campeonato', async (t) => {
     });
   });
 
-  await t.test('monta embed premium com anexos e apenas o botão de criação', async () => {
+  await t.test('monta a Central com criar/arquivar/restaurar, sem excluir', async () => {
     const cmd = require('../src/bot/commands/painel-campeonato');
     const payload = await cmd.buildPayload();
     const [embed] = payload.embeds;
-    const [button] = payload.components[0].components;
+    const botoes = payload.components[0].components;
 
     assert.equal(embed.title, '🏆 Central de Campeonatos');
-    assert.equal(embed.description, '**Crie e gerencie seus campeonatos em 2 minutos.**\n\nOrganize inscrições, partidas e premiações sem sair do Discord.');
+    assert.match(embed.description, /Arquivar preserva o histórico e pode ser desfeito/);
     assert.equal(embed.color, 0xFFD700);
     assert.deepEqual(embed.thumbnail, { url: 'attachment://trofeu_dourado.png' });
     assert.deepEqual(embed.footer, {
-      text: 'Ômega Bot • Painel fixo • /painel_campeonato',
+      text: 'Ômot • Central de Campeonatos • painel único da organização',
       icon_url: 'attachment://omega_logo.png'
     });
     assert.equal(payload.components.length, 1);
-    assert.equal(button.data.custom_id, 'criar_campeonato');
-    assert.equal(button.data.style, 3);
-    assert.equal(button.data.label, '＋ Criar Novo Campeonato');
-    assert.equal(button.data.emoji.name, '🏆');
+    assert.deepEqual(botoes.map((b) => b.data.custom_id), ['criar_campeonato', 'btn_camp_arquivar_menu', 'btn_camp_restaurar_menu']);
+    assert.equal(botoes[0].data.style, 3);
+    assert.equal(botoes[0].data.label, '＋ Criar Novo Campeonato');
     assert.deepEqual(payload.files.map((file) => file.name), ['trofeu_dourado.png', 'omega_logo.png']);
     for (const file of payload.files) {
       const metadata = await require('sharp')(file.attachment).metadata();
@@ -138,5 +138,21 @@ test('deploy-commands.js lê os comandos disponíveis', () => {
     assert.ok(files.includes('painel-hub.js'), 'espera painel-hub.js em commands');
     assert.ok(files.includes('debug-config.js'), 'espera debug-config.js em commands');
     assert.ok(files.length >= 5, 'espera os comandos disponíveis, achou ' + files.length);
+  });
+});
+
+test('slash de campeonato restritos a organizador/admin', () => {
+  comEnv({}, () => {
+    const manageChannels = String(1n << 4n);
+    const administrator = String(1n << 3n);
+    for (const nome of ['campeonatos-abertos', 'painel-organizador', 'publicar-inscricoes', 'painel-campeonato']) {
+      const json = require(`../src/bot/commands/${nome}`).data.toJSON();
+      assert.equal(json.default_member_permissions, manageChannels, nome);
+    }
+    const excluir = require('../src/bot/commands/excluir-campeonato').data.toJSON();
+    assert.equal(excluir.default_member_permissions, administrator);
+    // /adicionar-jogador é ferramenta do capitão do time, não do organizador.
+    const adicionar = require('../src/bot/commands/adicionar-jogador').data.toJSON();
+    assert.equal(adicionar.default_member_permissions, undefined);
   });
 });

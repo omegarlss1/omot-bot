@@ -41,6 +41,33 @@ async function reabrirCampeonato({ campeonatoId, executadoPor = null }) {
   return { ok: true, status: 'EM_ANDAMENTO' };
 }
 
+// Arquivar é a ação normal de encerramento/limpeza: preserva histórico,
+// canais, partidas e inscrições, e pode ser desfeito. Excluir definitivo
+// ficou só como ferramenta de administrador fora da Central.
+async function arquivarCampeonato({ campeonatoId, executadoPor = null }) {
+  const camp = await Campeonato.findById(campeonatoId);
+  if (!camp) throw new AdminError('Campeonato não encontrado.', 'CAMP_NAO_ENCONTRADO');
+  if (camp.arquivado) throw new AdminError('Campeonato já arquivado.', 'CAMP_JA_ARQUIVADO');
+  await Campeonato.updateOne(
+    { _id: campeonatoId },
+    { $set: { arquivado: true, arquivadoEm: new Date(), arquivadoPor: executadoPor } }
+  );
+  emitir(EVENTOS.CAMPEONATO_CANCELADO, { campeonatoId: String(campeonatoId), arquivado: true, executadoPor });
+  return { ok: true, status: 'ARQUIVADO' };
+}
+
+async function desarquivarCampeonato({ campeonatoId, executadoPor = null }) {
+  const camp = await Campeonato.findById(campeonatoId);
+  if (!camp) throw new AdminError('Campeonato não encontrado.', 'CAMP_NAO_ENCONTRADO');
+  if (!camp.arquivado) throw new AdminError('Campeonato não está arquivado.', 'CAMP_NAO_ARQUIVADO');
+  await Campeonato.updateOne(
+    { _id: campeonatoId },
+    { $set: { arquivado: false, arquivadoEm: null, arquivadoPor: null } }
+  );
+  emitir(EVENTOS.CAMPEONATO_REABERTO, { campeonatoId: String(campeonatoId), desarquivado: true, executadoPor });
+  return { ok: true, status: camp.status };
+}
+
 async function excluirCampeonato({ campeonatoId, guild, executadoPor = null }) {
   return excluirCampeonatos({ campeonatoIds: [campeonatoId], guild, executadoPor });
 }
@@ -159,4 +186,4 @@ async function ajustarPlacar({ partidaId, novoPlacar, executadoPor = null, motiv
   return { ok: true, novoPlacar, vencedorId };
 }
 
-module.exports = { cancelarCampeonato, reabrirCampeonato, excluirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError };
+module.exports = { cancelarCampeonato, reabrirCampeonato, arquivarCampeonato, desarquivarCampeonato, excluirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError };
