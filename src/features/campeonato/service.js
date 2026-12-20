@@ -52,6 +52,7 @@ async function criarEvento(guild, parametros) {
     numTimes: 0,
     modo: parametros.modo || 'simples',
     simultaneo: parametros.simultaneo !== false,
+    fasesFinaisSequenciais: parametros.fasesFinaisSequenciais,
     horarioInicio: parametros.horarioInicio
   });
 
@@ -65,8 +66,9 @@ async function criarEvento(guild, parametros) {
     organizadorId: parametros.organizadorId,
     descricao: descricaoEvento.descricao,
     duracaoMin: parametros.duracaoMin || 180,
-    simultaneo: parametros.simultaneo !== false
-    , temTerceiroLugar: parametros.temTerceiroLugar !== false
+    simultaneo: parametros.simultaneo !== false,
+    fasesFinaisSequenciais: parametros.fasesFinaisSequenciais || 'semi-final',
+    temTerceiroLugar: parametros.temTerceiroLugar !== false
   });
   emitir(EVENTOS.EVENTO_CRIADO, { eventoId: evento._id, guildId: guild.id });
 
@@ -93,7 +95,9 @@ async function criarEvento(guild, parametros) {
       temTerceiroLugar: parametros.temTerceiroLugar !== false,
       dataEvento: params.dataInicio,
       dataLimiteInscricoes: parametros.dataLimiteInscricoes || null,
-      intervaloPartidasMin: parametros.intervaloPartidasMin || 20
+      intervaloPartidasMin: parametros.intervaloPartidasMin || 20,
+      simultaneo: parametros.simultaneo !== false,
+      fasesFinaisSequenciais: parametros.fasesFinaisSequenciais || 'semi-final'
     });
     const canais = await criarCanaisRank(guild, categoria, rank, { nome: evento.nome, sufixoNumero: sufixo }, botUserId);
     camp.canais = {

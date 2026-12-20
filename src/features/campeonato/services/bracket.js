@@ -9,6 +9,27 @@ const {
   gerarPlanoFormato,
   criarEliminatoriaSimples
 } = require('./formatos');
+const { agendarPartidas } = require('./agendamento');
+const { slotPartidaMin } = require('./duracao');
+
+// Campeonatos criados antes de simultaneo/fasesFinais morarem no Campeonato
+// guardam a escolha só no Evento; busca lá quando o campo está ausente.
+async function resolverAgendamento(campeonato) {
+  let { simultaneo, fasesFinaisSequenciais } = campeonato;
+  if (simultaneo === undefined && campeonato.eventoId) {
+    const Evento = require('../../../db/models/evento');
+    const evento = await Evento.findById(campeonato.eventoId).lean().catch(() => null);
+    if (evento) {
+      simultaneo = evento.simultaneo;
+      fasesFinaisSequenciais = fasesFinaisSequenciais ?? evento.fasesFinaisSequenciais;
+    }
+  }
+  return {
+    simultaneo: simultaneo !== false,
+    fasesFinaisSequenciais,
+    slotMin: slotPartidaMin(campeonato.modo, Number(campeonato.intervaloPartidasMin || 20))
+  };
+}
 
 class BracketError extends Error {
   constructor(mensagem, code) {
@@ -212,7 +233,7 @@ async function persistirPlano({
   const idsPartidas = new Map();
   const partidasPorChave = new Map();
   const inicioBase = new Date(baseStartAt || campeonato.dataEvento || campeonato.startAt || Date.now());
-  const intervaloMs = Number(campeonato.intervaloPartidasMin || 20) * 60 * 1000;
+  const { deslocamentos } = agendarPartidas(nodes, await resolverAgendamento(campeonato));
   let timesPorId = null;
   if (ehModoDuplasMescladas(campeonato.modo)) {
     const idsTimes = [...new Set(nodes.flatMap((node) =>
@@ -225,7 +246,7 @@ async function persistirPlano({
   }
 
   for (const node of nodes) {
-    const estimatedStartAt = new Date(inicioBase.getTime() + Math.max(0, node.rodadaAgendada - 1) * intervaloMs);
+    const estimatedStartAt = new Date(inicioBase.getTime() + (deslocamentos.get(node.key) || 0) * 60 * 1000);
     const sourceA = origemPersistida(node.sourceA, idsPartidas);
     const sourceB = origemPersistida(node.sourceB, idsPartidas);
     const partida = await Partida.create({
@@ -308,7 +329,8 @@ async function previewBracket(campeonatoId) {
   const formato = validarTimesDoFormato(campeonato, times);
   const nodes = gerarPlanoFormato(formato, times);
   const inicioBase = new Date(campeonato.dataEvento || campeonato.startAt || Date.now());
-  const intervaloMs = Number(campeonato.intervaloPartidasMin || 20) * 60 * 1000;
+  const agendamento = await resolverAgendamento(campeonato);
+  const { deslocamentos, duracaoMin: duracaoPartidasMin } = agendarPartidas(nodes, agendamento);
   const nomes = new Map(times.map((time) => [String(time._id), time.nome || 'Time sem nome']));
   const previewPartidas = nodes.slice(0, 12).map((node, index) => ({
     index: index + 1,
@@ -316,7 +338,7 @@ async function previewBracket(campeonatoId) {
     fase: node.fase,
     timeA: node.sourceA.tipo === 'time' ? nomes.get(String(node.sourceA.timeId)) : 'A definir',
     timeB: node.sourceB.tipo === 'time' ? nomes.get(String(node.sourceB.timeId)) : 'A definir',
-    estimatedStartAt: new Date(inicioBase.getTime() + Math.max(0, node.rodadaAgendada - 1) * intervaloMs)
+    estimatedStartAt: new Date(inicioBase.getTime() + (deslocamentos.get(node.key) || 0) * 60 * 1000)
   }));
   const totalPartidas = nodes.length + (formato === 'grupos-mata-mata' ? 7 : 0);
   const canvas = null;
@@ -327,7 +349,10 @@ async function previewBracket(campeonatoId) {
     canvas,
     formato,
     modo: campeonato.modo,
-    intervalo: campeonato.intervaloPartidasMin || 20
+    intervalo: campeonato.intervaloPartidasMin || 20,
+    simultaneo: agendamento.simultaneo,
+    fasesFinaisSequenciais: agendamento.fasesFinaisSequenciais || 'semi-final',
+    duracaoPartidasMin
   };
 }
 

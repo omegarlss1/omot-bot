@@ -19,6 +19,7 @@ const eventoSchema = new mongoose.Schema({
   descricao: { type: String, default: null },
   duracaoMin: { type: Number, default: 180, min: 60, max: 240 },
   simultaneo: { type: Boolean, default: true },
+  fasesFinaisSequenciais: { type: String, enum: ['nenhuma', 'final', 'semi-final'], default: 'semi-final' },
   temTerceiroLugar: { type: Boolean, default: true },
   criadoEm: { type: Date, default: Date.now }
 }, { timestamps: true });
