@@ -1,0 +1,59 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const sharp = require('sharp');
+const {
+  montarPaginaAlbum, montarSvgPagina, chavePagina, ehRara, arteDaConquista, _cachePaginas
+} = require('../src/features/conquistas/album');
+const { conquistaPorId, conquistasDaCategoria } = require('../src/features/conquistas/catalogo');
+
+const registrosTitulos = () => new Map([
+  ['titulos-primeira-gloria', { contador: 1 }],
+  ['titulos-bicampeao', { contador: 1 }],
+  ['titulos-tricampeao', { contador: 1 }],
+  ['titulos-campeao-perfeito-venceu-todas-as-partidas', { contador: 2 }]
+]);
+
+test('álbum: página Títulos tem acesas coladas, vazias "conquista não feita" e xN', () => {
+  const svg = montarSvgPagina({ nick: 'Ω Alxso', registros: registrosTitulos(), categoriaNumero: 1 });
+  assert.match(svg, /ÁLBUM DE CONQUISTAS • Ω ALXSO/);
+  assert.match(svg, /Página 1 — Títulos • 4 de 7 nesta página • 4\/192 no álbum/);
+  assert.equal((svg.match(/conquista não feita/g) || []).length, 3);
+  assert.match(svg, />x2</);
+  assert.match(svg, /PRIMEIRA GLÓRIA/);
+  assert.match(svg, /TETRACAMPEÃO/);
+  // Artes próprias das 7 de Títulos embutidas como data URI.
+  for (const def of conquistasDaCategoria(1)) {
+    assert.ok(arteDaConquista(def.id)?.startsWith('data:image/jpeg;base64,'), def.id);
+  }
+});
+
+test('álbum: categoria sem arte usa placeholder e página vazia não quebra', async () => {
+  const svg = montarSvgPagina({ nick: 'Alxso', registros: new Map(), categoriaNumero: 16 });
+  assert.equal((svg.match(/conquista não feita/g) || []).length, 16);
+  const pagina = await montarPaginaAlbum({ nick: 'Alxso', registros: new Map(), categoriaNumero: 16 });
+  const meta = await sharp(pagina.buffer).metadata();
+  assert.equal(meta.format, 'jpeg');
+  assert.equal(meta.width, 1080);
+  assert.ok(pagina.buffer.length < 600 * 1024, 'imagem razoável para o Discord');
+});
+
+test('álbum: cache por estado — mesma página reaproveita, mudança gera outra', async () => {
+  _cachePaginas.clear();
+  const a = await montarPaginaAlbum({ nick: 'Cache', registros: registrosTitulos(), categoriaNumero: 1 });
+  const b = await montarPaginaAlbum({ nick: 'Cache', registros: registrosTitulos(), categoriaNumero: 1 });
+  assert.equal(a.doCache, false);
+  assert.equal(b.doCache, true);
+  assert.equal(a.chave, b.chave);
+  const mudado = registrosTitulos();
+  mudado.set('titulos-tetracampeao', { contador: 1 });
+  assert.notEqual(
+    chavePagina({ nick: 'Cache', registros: mudado, categoriaNumero: 1 }), a.chave
+  );
+});
+
+test('álbum: rara brilha dourado (degrau alto ou fecho da categoria)', () => {
+  assert.equal(ehRara(conquistaPorId('titulos-tricampeao'), 7), true);
+  assert.equal(ehRara(conquistaPorId('titulos-primeira-gloria'), 7), false);
+  const svg = montarSvgPagina({ nick: 'Alxso', registros: registrosTitulos(), categoriaNumero: 1 });
+  assert.match(svg, /stroke="url\(#ouro\)"/);
+});

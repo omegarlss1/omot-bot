@@ -4,7 +4,9 @@
 // migra o campo legado `selos`. Tudo efêmero, como o resto do perfil.
 
 const PerfilMembro = require('../../db/models/perfilMembro');
-const { responderEfemero } = require('../hub/efemero');
+const { AttachmentBuilder } = require('discord.js');
+const { responderEfemero, mensagemEhEfemera } = require('../hub/efemero');
+const { montarPaginaAlbum } = require('./album');
 const { buildNavegacaoNichosPerfil, obterNomeExibicao } = require('../perfil/embeds');
 const { compactarLinhasComponentes } = require('../perfil/modals');
 const { buildMuralView } = require('./mural');
@@ -44,6 +46,12 @@ async function catchUpAutomatico(interaction, targetId, perfil, membro) {
 }
 
 async function renderizarMural(interaction, targetId, { categoriaNumero = 1, conquistaId = null } = {}) {
+  // A página do álbum é imagem montada na hora: defere antes para nunca
+  // estourar o prazo da interação (followUp/update efêmero depois).
+  if (!interaction.deferred && !interaction.replied) {
+    if (mensagemEhEfemera(interaction.message)) await interaction.deferUpdate().catch(() => null);
+    else await interaction.deferReply({ flags: 64 }).catch(() => null);
+  }
   const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: targetId }).lean();
   const membro = await interaction.guild.members.fetch(targetId).catch(() => null);
   await catchUpAutomatico(interaction, targetId, perfil, membro);
@@ -55,14 +63,29 @@ async function renderizarMural(interaction, targetId, { categoriaNumero = 1, con
     categoriaNumero,
     conquistaId
   });
-  return responderEfemero(interaction, {
-    content: '',
-    embeds: view.embeds,
-    components: compactarLinhasComponentes([
-      ...view.components,
-      ...buildNavegacaoNichosPerfil(targetId, 'mural')
-    ])
-  });
+  const components = compactarLinhasComponentes([
+    ...view.components,
+    ...buildNavegacaoNichosPerfil(targetId, 'mural')
+  ]);
+  try {
+    const pagina = await montarPaginaAlbum({
+      nick: obterNomeExibicao(perfil, membro), registros, categoriaNumero
+    });
+    const embed = view.embeds[0]
+      .setDescription('🏛️ Sua página do álbum — escolha a categoria e toque numa conquista pra ver o resumo.')
+      .setImage('attachment://album-conquistas.jpg');
+    return responderEfemero(interaction, {
+      content: '',
+      embeds: [embed],
+      files: [new AttachmentBuilder(pagina.buffer, { name: 'album-conquistas.jpg' })],
+      components
+    });
+  } catch (_) {
+    // Fallback: lista textual de sempre, se a imagem falhar.
+    return responderEfemero(interaction, {
+      content: '', embeds: view.embeds, components
+    });
+  }
 }
 
 async function onAbaMural(interaction) {
