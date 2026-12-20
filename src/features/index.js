@@ -6,6 +6,7 @@ const avaliacao = require('./avaliacao/interactions');
 const hub = require('./hub/interactions');
 const campeonato = require('./campeonato/interactions');
 const conquistas = require('./conquistas/interactions');
+const jornada = require('./jornada/interactions');
 
 function createFeatureRegistry() {
   const registry = new InteractionRegistry();
@@ -16,6 +17,7 @@ function createFeatureRegistry() {
   hub.register(registry);
   campeonato.register(registry);
   conquistas.register(registry);
+  jornada.register(registry);
   return registry;
 }
 

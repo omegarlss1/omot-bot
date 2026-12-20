@@ -13,6 +13,7 @@ const PerfilMembro = require('../../db/models/perfilMembro');
 const { getGames, getGame } = require('../games/catalog');
 const { CooldownStore } = require('./cooldown');
 const { avaliarConquistas, incrementarContador, ultimoContadorEm } = require('../conquistas/motor');
+const { registrarParticipacaoMembro } = require('../jornada/interactions');
 
 const cooldown = new CooldownStore(config.lfg.cooldownMs);
 const chamadasEmAtualizacao = new Map();
@@ -172,6 +173,7 @@ async function onModalChamarTime(interaction) {
   cooldown.marcar(interaction.user.id);
   const totalChamadas = await incrementarContador(interaction.guildId, interaction.user.id, 'lfg_chamada');
   await avaliarConquistas(interaction.guildId, interaction.user.id, { tipo: 'lfg_chamada', total: totalChamadas });
+  await registrarParticipacaoMembro(interaction.guildId, interaction.user.id, 'lfg');
   return interaction.editReply({ content: `✅ Chamada de time postada no canal ${canalProcura}!` });
 }
 

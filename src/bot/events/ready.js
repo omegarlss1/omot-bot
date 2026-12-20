@@ -1,6 +1,7 @@
 const { syncGuildGames } = require('../../features/games/catalog');
 const { agendarBackup } = require('../../features/backup/backup');
 const { agendarMonitorCheckIn } = require('../../features/campeonato/services/checkinMonitor');
+const { agendarToque48h } = require('../../features/jornada/interactions');
 
 module.exports = {
   name: 'clientReady',
@@ -10,6 +11,7 @@ module.exports = {
 
     agendarBackup(client);
     agendarMonitorCheckIn(client);
+    agendarToque48h(client);
 
     await client.stores.gatilhos.load();
     await client.stores.calls.load(client);

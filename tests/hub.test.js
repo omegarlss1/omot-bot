@@ -7,9 +7,9 @@ for (const k of ['CARGO_RLSIDESWIPE_ID','CARGO_JOGOSDIVERSOS_ID','CARGO_ORGANIZA
 const { buildHub, buildPainelLfg, publicarPainel } = require('../src/features/hub/painelHub');
 const { deveRepostar } = require('../src/features/hub/painelVivo');
 
-test('hub tem 6 botões reaproveitando handlers existentes', () => {
+test('hub tem 8 botões reaproveitando handlers existentes', () => {
   const ids = buildHub().components.flatMap((r) => r.components.map((b) => b.data.custom_id));
-  assert.deepEqual(ids, ['btn_iniciar_ficha','hub_btn_campeonatos','btn_abrir_modal_jogar','hub_btn_call','btn_abrir_busca_nick','hub_btn_ajuda']);
+  assert.deepEqual(ids, ['btn_iniciar_ficha','hub_btn_campeonatos','btn_abrir_modal_jogar','hub_btn_call','btn_abrir_busca_nick','hub_btn_ajuda','hub_btn_jornada']);
   assert.match(buildHub().embeds[0].data.title, /ÔMEGA/);
 });
 

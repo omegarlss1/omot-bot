@@ -15,6 +15,7 @@ function buildHub() {
       '🎮 **Procurar Time** — chama a galera pra jogar',
       '🔊 **Call temporária** — sua sala de voz na hora',
       '🔎 **Buscar Jogador** — acha qualquer membro',
+      '🧭 **Minha Jornada** — onde você está na Ômega e sua próxima ação',
       '🆘 **Ajuda** — travou em algo? Começa aqui'
     ].join('\n'))
     .setColor(COR_OMEGA)
@@ -30,7 +31,10 @@ function buildHub() {
     new ButtonBuilder().setCustomId('btn_abrir_busca_nick').setLabel('Buscar Jogador').setEmoji('🔎').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('hub_btn_ajuda').setLabel('Ajuda').setEmoji('🆘').setStyle(ButtonStyle.Secondary)
   );
-  return { embeds: [embed], components: [linha1, linha2] };
+  const linha3 = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('hub_btn_jornada').setLabel('Minha Jornada').setEmoji('🧭').setStyle(ButtonStyle.Primary)
+  );
+  return { embeds: [embed], components: [linha1, linha2, linha3] };
 }
 
 function buildPainelLfg() {
