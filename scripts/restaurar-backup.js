@@ -1,5 +1,7 @@
 // Restaura um backup .omotbk do Ômot.
-// Uso: BACKUP_ENCRYPTION_KEY=... MONGODB_URI=... node scripts/restaurar-backup.js <arquivo> <banco-alvo> [--confirmar]
+// Uso: BACKUP_ENCRYPTION_KEY=... MONGODB_URI=... node scripts/restaurar-backup.js <arquivo> <banco-alvo> [--confirmar] [--prefixo=restore_test_]
+// --prefixo grava as coleções com prefixo (teste de restauração dentro do
+// próprio banco, sem tocar nas coleções reais).
 // Sem --confirmar é simulação. Recusa banco chamado "test" (produção atual)
 // sem a confirmação digitada extra --confirmar-producao.
 const fs = require('node:fs');
@@ -26,14 +28,17 @@ async function main() {
     console.log('Simulação apenas. Nada foi escrito. Adicione --confirmar para restaurar em', bancoAlvo);
     return;
   }
+  const prefixo = (flags.find((f) => f.startsWith('--prefixo=')) || '').slice('--prefixo='.length);
   await mongoose.connect(uri, { dbName: bancoAlvo });
   for (const [nome, docs] of Object.entries(colecoes)) {
     if (!docs.length) continue;
+    const destino = prefixo + nome;
     const ops = docs.map((doc) => ({
       replaceOne: { filter: { _id: doc._id }, replacement: doc, upsert: true }
     }));
-    const r = await mongoose.connection.db.collection(nome).bulkWrite(ops);
-    console.log(`${nome}: ${r.upsertedCount} inseridos, ${r.modifiedCount} atualizados`);
+    const r = await mongoose.connection.db.collection(destino).bulkWrite(ops);
+    const total = await mongoose.connection.db.collection(destino).countDocuments();
+    console.log(`${destino}: ${r.upsertedCount} inseridos, ${r.modifiedCount} atualizados, total agora ${total} (backup tinha ${docs.length})`);
   }
   await mongoose.disconnect();
   console.log('Restauração concluída em', bancoAlvo);
