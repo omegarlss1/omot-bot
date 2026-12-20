@@ -27,7 +27,9 @@ function startHttpServer(getBotStatus, getClient) {
   });
 
   app.get('/register-commands', async (req, res) => {
-    const secret = req.query.secret;
+    // Header é o caminho preferido (segredo em query vaza em log de acesso);
+    // query mantida só por compatibilidade.
+    const secret = req.get('x-register-secret') || req.query.secret;
     if (!secret || secret !== process.env.RENDER_REGISTER_SECRET) {
       return res.status(403).json({ error: 'Acesso negado' });
     }
