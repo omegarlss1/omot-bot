@@ -5,6 +5,14 @@
 // nome exato na guild — assim a jornada liga na estrutura que já existe
 // sem duplicar nada e sem depender de alguém colar IDs no Render.
 // IDs de cargo/canal são identificadores do servidor, não segredos.
+//
+// Transição de nome (decisão de Alex, 20/12/2026): o cargo "Curioso"
+// vira "Chegando" e o canal #curiosos vira #primeiros-passos. O
+// resolvedor procura primeiro os nomes novos, aceita os antigos e,
+// por último, os IDs já registrados — renomear no servidor, mantendo
+// os IDs, não derruba a jornada em nenhum momento da transição.
+const ID_CARGO_CHEGANDO_REGISTRADO = '1584330466209833081';
+const ID_CANAL_PRIMEIROS_PASSOS_REGISTRADO = '1584332427315249192';
 
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map(); // guildId -> { cfg, em }
@@ -20,8 +28,10 @@ function normalizar(nome) {
 
 function configEnv() {
   return {
-    canalCuriososId: process.env.CANAL_CURIOSOS_ID || null,
-    cargoCuriosoId: process.env.CARGO_CURIOSO_ID || null,
+    canalCuriososId: process.env.CANAL_PRIMEIROS_PASSOS_ID
+      || process.env.CANAL_CURIOSOS_ID || null,
+    cargoCuriosoId: process.env.CARGO_CHEGANDO_ID
+      || process.env.CARGO_CURIOSO_ID || null,
     cargoAspiranteId: process.env.CARGO_ASPIRANTE_ID || null,
     cargoMembroId: process.env.CARGO_MEMBRO_ID || null
   };
@@ -36,7 +46,30 @@ function acharPorNome(colecao, alvo, { contem = false } = {}) {
   if (exato || !contem) return exato || null;
   // Canal decorado: "💬・curiosos" normaliza para "curiosos"; se vier com
   // prefixo/sufixo, aceita o token exato dentro do nome.
-  return valores.find((item) => normalizar(item?.name).split('-').includes(alvo)) || null;
+  return valores.find((item) => {
+    const nome = normalizar(item?.name);
+    return nome.split('-').includes(alvo)
+      || nome.startsWith(`${alvo}-`) || nome.endsWith(`-${alvo}`)
+      || nome.includes(`-${alvo}-`);
+  }) || null;
+}
+
+// Primeiro nome da lista que existir vence (nome novo tem prioridade
+// sobre o antigo durante a transição).
+function acharPorNomes(colecao, alvos, opcoes) {
+  for (const alvo of alvos) {
+    const achado = acharPorNome(colecao, alvo, opcoes);
+    if (achado) return achado;
+  }
+  return null;
+}
+
+function acharPorIdRegistrado(colecao, id) {
+  if (!colecao || !id) return null;
+  const valores = typeof colecao.values === 'function'
+    ? Array.from(colecao.values())
+    : Array.from(colecao);
+  return valores.find((item) => String(item?.id) === id) || null;
 }
 
 async function garantirCache(guild) {
@@ -52,7 +85,14 @@ async function garantirCache(guild) {
 
 async function resolverEstruturaJornada(guild, { forcar = false } = {}) {
   const env = configEnv();
-  if (!guild) return { ...env, canalMinhaJornadaId: null, canalAjudaId: null, fonte: 'env' };
+  if (!guild) {
+    return {
+      ...env,
+      canalPrimeirosPassosId: env.canalCuriososId,
+      cargoChegandoId: env.cargoCuriosoId,
+      canalMinhaJornadaId: null, canalAjudaId: null, fonte: 'env'
+    };
+  }
 
   const guardado = cache.get(guild.id);
   if (!forcar && guardado && Date.now() - guardado.em < TTL_MS) return guardado.cfg;
@@ -61,14 +101,22 @@ async function resolverEstruturaJornada(guild, { forcar = false } = {}) {
   const roles = guild.roles?.cache;
   const channels = guild.channels?.cache;
   const cfg = {
-    canalCuriososId: env.canalCuriososId || acharPorNome(channels, 'curiosos', { contem: true })?.id || null,
+    canalCuriososId: env.canalCuriososId
+      || acharPorNomes(channels, ['primeiros-passos', 'curiosos'], { contem: true })?.id
+      || acharPorIdRegistrado(channels, ID_CANAL_PRIMEIROS_PASSOS_REGISTRADO)?.id
+      || null,
     canalMinhaJornadaId: acharPorNome(channels, 'minha-jornada', { contem: true })?.id || null,
     canalAjudaId: acharPorNome(channels, 'ajuda', { contem: true })?.id || null,
-    cargoCuriosoId: env.cargoCuriosoId || acharPorNome(roles, 'curioso')?.id || null,
+    cargoCuriosoId: env.cargoCuriosoId
+      || acharPorNomes(roles, ['chegando', 'curioso'])?.id
+      || acharPorIdRegistrado(roles, ID_CARGO_CHEGANDO_REGISTRADO)?.id
+      || null,
     cargoAspiranteId: env.cargoAspiranteId || acharPorNome(roles, 'aspirante')?.id || null,
     cargoMembroId: env.cargoMembroId || acharPorNome(roles, 'membro')?.id || null,
     fonte: Object.values(env).some(Boolean) ? 'env+api' : 'api'
   };
+  cfg.canalPrimeirosPassosId = cfg.canalCuriososId;
+  cfg.cargoChegandoId = cfg.cargoCuriosoId;
   cache.set(guild.id, { cfg, em: Date.now() });
   ultimaResolvida = { guildId: guild.id, ...cfg, resolvidaEm: new Date().toISOString() };
   return cfg;
@@ -87,6 +135,7 @@ module.exports = {
   configEnv,
   normalizar,
   acharPorNome,
+  acharPorNomes,
   resolverEstruturaJornada,
   ultimaEstruturaResolvida,
   limparCacheEstrutura

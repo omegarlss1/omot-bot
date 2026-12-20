@@ -66,3 +66,64 @@ test('estrutura: sem guild devolve só env, sem quebrar', async () => {
   assert.equal(cfg.canalCuriososId, null);
   assert.equal(cfg.fonte, 'env');
 });
+
+test('estrutura: nomes novos Chegando/primeiros-passos têm prioridade', async () => {
+  limparCacheEstrutura();
+  delete process.env.CANAL_CURIOSOS_ID;
+  delete process.env.CARGO_CURIOSO_ID;
+  delete process.env.CANAL_PRIMEIROS_PASSOS_ID;
+  delete process.env.CARGO_CHEGANDO_ID;
+  const guild = guildFake(); // ainda tem Curioso/curiosos antigos
+  guild.roles.cache.set('9', { id: '999', name: 'Chegando' });
+  guild.channels.cache.set('10', { id: '1010', name: '🌱・primeiros-passos' });
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoCuriosoId, '999');
+  assert.equal(cfg.cargoChegandoId, '999');
+  assert.equal(cfg.canalCuriososId, '1010');
+  assert.equal(cfg.canalPrimeirosPassosId, '1010');
+});
+
+test('estrutura: só nomes novos resolve igual (pós-renomeação)', async () => {
+  limparCacheEstrutura();
+  const guild = {
+    id: 'guild-nova',
+    roles: { cache: new Map([
+      ['1', { id: '1584330466209833081', name: 'Chegando' }],
+      ['2', { id: '222', name: 'Aspirante' }],
+      ['3', { id: '333', name: 'Membro' }]
+    ]) },
+    channels: { cache: new Map([
+      ['5', { id: '1584332427315249192', name: '🌱・primeiros-passos' }]
+    ]) }
+  };
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoCuriosoId, '1584330466209833081');
+  assert.equal(cfg.canalCuriososId, '1584332427315249192');
+});
+
+test('estrutura: ID registrado segura a jornada se o nome mudar de novo', async () => {
+  limparCacheEstrutura();
+  const guild = {
+    id: 'guild-id',
+    roles: { cache: new Map([['1', { id: '1584330466209833081', name: 'Nome Futuro' }]]) },
+    channels: { cache: new Map([['5', { id: '1584332427315249192', name: 'outro-nome' }]]) }
+  };
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoCuriosoId, '1584330466209833081');
+  assert.equal(cfg.canalCuriososId, '1584332427315249192');
+});
+
+test('jornada: membro nunca vê "Curioso" nos textos', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { ETAPAS, proximaAcao } = require('../src/features/jornada/service');
+  assert.equal(ETAPAS.find((e) => e.id === 'curioso').nome, 'Chegando');
+  assert.ok(!/curioso/i.test(proximaAcao({})));
+  const interacoes = fs.readFileSync(
+    path.join(__dirname, '..', 'src/features/jornada/interactions.js'), 'utf8');
+  // Só comentários internos podem citar o nome antigo; texto ao membro, não.
+  const linhasMembro = interacoes.split('\n')
+    .filter((l) => /curioso/i.test(l) && !l.trim().startsWith('//')
+      && !/cargoCurioso|canalCuriosos|etapa === 'curioso'|curioso:/.test(l));
+  assert.deepEqual(linhasMembro, []);
+});

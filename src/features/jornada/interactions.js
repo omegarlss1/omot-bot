@@ -144,7 +144,7 @@ async function onApresentacao(interaction) {
   await jornada.save();
   const etapa = await sincronizarEtapa(jornada, interaction);
 
-  // Apresentação visível no chat dos Curiosos, se o canal já estiver
+  // Apresentação visível no #primeiros-passos, se o canal já estiver
   // configurado. Sem canal, nada é postado em lugar errado.
   const { canalCuriososId } = await resolverEstruturaJornada(interaction.guild)
     .catch(() => configJornada());
@@ -163,7 +163,7 @@ async function onApresentacao(interaction) {
 
   const payload = buildMinhaJornada(jornada);
   payload.content = etapa === 'curioso'
-    ? '🌱 Apresentação feita! Você é **Curioso** agora — o chat dos Curiosos e o hub são seus.'
+    ? '🌱 Apresentação feita! Você está **Chegando** agora — o #primeiros-passos e o hub são seus.'
     : '✅ Apresentação registrada!';
   return responderEfemero(interaction, payload);
 }
@@ -185,7 +185,7 @@ async function onDesbloqueia(interaction) {
     content: [
       '🔓 **O que cada etapa desbloqueia**',
       '👀 **Visitante** — vitrine: boas-vindas, regras, avisos e a história da Ômega.',
-      '🌱 **Curioso** — chat dos Curiosos, Procurar Players, casual e x1 casual, avisos só do que você pode jogar.',
+      '🌱 **Chegando** — #primeiros-passos, Procurar Players, casual e x1 casual, avisos só do que você pode jogar.',
       'Ω **Aspirante** — ficha em construção, prévia do banner oficial e casual com oficiais.',
       '🏛️ **Membro Ômega** — geral, calls oficiais, rankings, busca de perfis, campeonato oficial, banner oficial e post de Novo Membro.'
     ].join('\n'),

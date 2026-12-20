@@ -1,11 +1,12 @@
 // Jornada de entrada — regras puras do desenho V1 aprovado por Alex
 // em 20/12/2026 (~/workspace/omega/jornada-entrada/desenho-v1.md).
-// Etapas visíveis: Visitante -> Curioso -> Aspirante -> Membro Ômega.
+// Etapas visíveis: Visitante -> Chegando -> Aspirante -> Membro Ômega.
+// O id interno 'curioso' fica (banco/histórico); o membro só vê "Chegando".
 // Níveis internos 3-6 nunca aparecem para a pessoa.
 
 const ETAPAS = [
   { id: 'visitante', nome: 'Visitante', emoji: '👀' },
-  { id: 'curioso', nome: 'Curioso', emoji: '🌱' },
+  { id: 'curioso', nome: 'Chegando', emoji: '🌱' },
   { id: 'aspirante', nome: 'Aspirante', emoji: 'Ω' },
   { id: 'membro', nome: 'Membro Ômega', emoji: '🏛️' }
 ];
@@ -64,7 +65,7 @@ function barraProgresso(jornada) {
 function proximaAcao(jornada) {
   const etapa = calcularEtapa(jornada);
   if (etapa === 'visitante') {
-    return 'Faz sua apresentação curta — é a chave que libera o chat dos Curiosos.';
+    return 'Faz sua apresentação curta — é a chave que libera o #primeiros-passos.';
   }
   if (etapa === 'curioso') {
     if (diasParticipacao(jornada) < 2) {
