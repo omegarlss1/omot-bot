@@ -2,6 +2,7 @@ const { syncGuildGames } = require('../../features/games/catalog');
 const { agendarBackup } = require('../../features/backup/backup');
 const { agendarMonitorCheckIn } = require('../../features/campeonato/services/checkinMonitor');
 const { agendarToque48h } = require('../../features/jornada/interactions');
+const { resolverEstruturaJornada } = require('../../features/jornada/estrutura');
 
 module.exports = {
   name: 'clientReady',
@@ -18,6 +19,13 @@ module.exports = {
 
     for (const [guildId] of client.guilds.cache) {
       await syncGuildGames(guildId);
+      // Liga a Jornada na estrutura real (cargos/canal por nome ou env).
+      // Só resolve e registra os IDs: não atribui cargo nem posta nada.
+      const guild = client.guilds.cache.get(guildId);
+      const estrutura = await resolverEstruturaJornada(guild).catch(() => null);
+      if (estrutura) {
+        console.log('[jornada] estrutura resolvida:', JSON.stringify(estrutura));
+      }
     }
 
     try {

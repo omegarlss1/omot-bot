@@ -10,18 +10,16 @@ const {
   dadosMinimosCompletos, gerarCodigoPareamento, precisaToque48h
 } = require('./service');
 
+const { configEnv, resolverEstruturaJornada } = require('./estrutura');
+
 const COR_OMEGA = 0xC9A227;
 
-// Estrutura do servidor é configurável: sem canal/cargo configurado, a
-// jornada funciona no banco e na tela; nada é criado sem o desenho mandar.
-// Pendências de estrutura são listadas no relatório da entrega.
+// Estrutura do servidor: env tem prioridade; sem env, o Ômot resolve
+// cargos/canal por nome exato na guild (estrutura.js), ligando na
+// estrutura real sem duplicar nada. Sem estrutura encontrada, a jornada
+// funciona no banco e na tela; nada é criado sem o desenho mandar.
 function configJornada() {
-  return {
-    canalCuriososId: process.env.CANAL_CURIOSOS_ID || null,
-    cargoCuriosoId: process.env.CARGO_CURIOSO_ID || null,
-    cargoAspiranteId: process.env.CARGO_ASPIRANTE_ID || null,
-    cargoMembroId: process.env.CARGO_MEMBRO_ID || null
-  };
+  return configEnv();
 }
 
 async function obterJornada(guildId, userId) {
@@ -43,7 +41,7 @@ async function sincronizarEtapa(jornada, interaction) {
 }
 
 async function aplicarCargo(interaction, etapa) {
-  const cfg = configJornada();
+  const cfg = await resolverEstruturaJornada(interaction?.guild).catch(() => configJornada());
   const cargoId = {
     curioso: cfg.cargoCuriosoId,
     aspirante: cfg.cargoAspiranteId,
@@ -148,7 +146,8 @@ async function onApresentacao(interaction) {
 
   // Apresentação visível no chat dos Curiosos, se o canal já estiver
   // configurado. Sem canal, nada é postado em lugar errado.
-  const { canalCuriososId } = configJornada();
+  const { canalCuriososId } = await resolverEstruturaJornada(interaction.guild)
+    .catch(() => configJornada());
   if (canalCuriososId && interaction.guild) {
     const canal = await interaction.guild.channels.fetch(canalCuriososId).catch(() => null);
     if (canal?.send) {
