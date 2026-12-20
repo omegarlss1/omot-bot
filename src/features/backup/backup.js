@@ -21,11 +21,19 @@ function gerarChave() {
   return crypto.randomBytes(32).toString('base64');
 }
 
-function empacotarBackup(manifesto, colecoes, chaveBase64) {
+// Aceita chave base64 de 32 bytes ou uma senha forte qualquer
+// (derivada com scrypt) — para o Alex poder gerar/guardar no
+// gerenciador de senhas dele sem formato especial.
+function derivarChave(segredo) {
+  const bruto = Buffer.from(String(segredo), 'base64');
+  if (bruto.length === 32 && bruto.toString('base64') === String(segredo).trim()) return bruto;
+  return crypto.scryptSync(String(segredo), 'omot-backup-v1', 32);
+}
+
+function empacotarBackup(manifesto, colecoes, segredo) {
   const payload = Buffer.from(JSON.stringify({ manifesto, colecoes }), 'utf8');
   const comprimido = zlib.gzipSync(payload);
-  const chave = Buffer.from(chaveBase64, 'base64');
-  if (chave.length !== 32) throw new Error('BACKUP_ENCRYPTION_KEY deve ser 32 bytes em base64');
+  const chave = derivarChave(segredo);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', chave, iv);
   const cifrado = Buffer.concat([cipher.update(comprimido), cipher.final()]);
@@ -33,12 +41,12 @@ function empacotarBackup(manifesto, colecoes, chaveBase64) {
   return { arquivo, sha256: crypto.createHash('sha256').update(arquivo).digest('hex') };
 }
 
-function desempacotarBackup(arquivo, chaveBase64) {
+function desempacotarBackup(arquivo, segredo) {
   if (!arquivo.subarray(0, MAGICO.length).equals(MAGICO)) throw new Error('formato de backup desconhecido');
   const iv = arquivo.subarray(7, 19);
   const tag = arquivo.subarray(19, 35);
   const cifrado = arquivo.subarray(35);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(chaveBase64, 'base64'), iv);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', derivarChave(segredo), iv);
   decipher.setAuthTag(tag);
   const comprimido = Buffer.concat([decipher.update(cifrado), decipher.final()]);
   return JSON.parse(zlib.gunzipSync(comprimido).toString('utf8'));
