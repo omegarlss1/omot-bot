@@ -3,38 +3,12 @@ const { MAPA_INDICADORES, calcularCategorias, calcularNotaCategoria } = require(
 const { CATEGORIAS_INDICADORES, INDICADORES_POR_CATEGORIA } = require('../../data/indicadores');
 const AvaliacaoPerfil = require('../../db/models/avaliacaoPerfil');
 const PerfilMembro = require('../../db/models/perfilMembro');
-const { obterMensagemFuncionalidade } = require('../hub/mensagem');
+const { responderEfemero } = require('../hub/efemero');
 
 const avaliacoes = new Map();
 const categoriaAtual = new Map();
 const paginaAtual = new Map();
 const progressoSalvo = new Map();
-const msgFuncionalidadePorUsuario = new Map();
-
-function chaveUsuario(interaction) {
-  return `${interaction.guildId || interaction.guild?.id || 'dm'}:${interaction.user.id}`;
-}
-
-function salvarMsgFuncionalidade(interaction, mensagem) {
-  if (!mensagem) return;
-  msgFuncionalidadePorUsuario.set(chaveUsuario(interaction), {
-    channelId: mensagem.channelId || mensagem.channel?.id,
-    messageId: mensagem.id
-  });
-}
-
-async function obterMsgFuncionalidadeSalva(interaction) {
-  const ref = msgFuncionalidadePorUsuario.get(chaveUsuario(interaction));
-  if (ref?.channelId && ref?.messageId) {
-    const canal = interaction.client.channels.cache.get(ref.channelId)
-      || await interaction.client.channels.fetch(ref.channelId).catch(() => null);
-    if (canal) {
-      const msg = await canal.messages.fetch(ref.messageId).catch(() => null);
-      if (msg) return msg;
-    }
-  }
-  return obterMensagemFuncionalidade(interaction).catch(() => null);
-}
 
 const ICONE_CATEGORIAS = {
   inteligencia_leitura: '🧠',
@@ -181,48 +155,10 @@ function buildContinuarButton() {
   );
 }
 
+// Avaliação 75 sempre efêmera: clique no painel público responde só para
+// quem clicou; selects/botões dentro do fluxo atualizam a mensagem efêmera.
 async function responderAvaliacao(interaction, payload) {
-  const { ephemeral, flags, content, ...editPayload } = payload;
-
-  const payloadLimpo = { ...editPayload };
-  if (content === undefined && !flags) {
-    payloadLimpo.content = '';
-  } else if (content !== undefined) {
-    payloadLimpo.content = content;
-  }
-
-  const msgFunc = await obterMsgFuncionalidadeSalva(interaction).catch(() => null);
-
-  if (msgFunc) {
-    if (interaction.isButton?.() || interaction.isStringSelectMenu?.()) {
-      if (!interaction.deferred && !interaction.replied) {
-        try {
-          await interaction.deferUpdate();
-        } catch (_) {}
-      }
-      await msgFunc.edit(payloadLimpo);
-      return;
-    }
-    if (interaction.isModalSubmit?.()) {
-      if (!interaction.deferred && !interaction.replied) {
-        try {
-          await interaction.deferReply({ flags: 64 });
-        } catch (_) {}
-      }
-      await msgFunc.edit(payloadLimpo);
-      try { await interaction.deleteReply(); } catch (_) {}
-      return;
-    }
-  }
-
-  if (interaction.deferred || interaction.replied) {
-    return interaction.editReply(payloadLimpo).catch(() => null);
-  }
-  try {
-    return interaction.update(payloadLimpo).catch(() => interaction.reply(payloadLimpo));
-  } catch (_) {
-    return interaction.reply(payloadLimpo).catch(() => null);
-  }
+  return responderEfemero(interaction, payload);
 }
 
 function buildCategoriaEmbedReal(categoriaIndex, userId, pagina = 0) {
@@ -286,7 +222,12 @@ async function salvarProgresso(userId, guildId, salvarNoMongo = false) {
   );
 }
 
-async function iniciarAvaliacao(interaction, mensagemFuncionalidade = null) {
+// O 2º parâmetro (antiga mensagem de funcionalidade) é mantido por
+// compatibilidade de assinatura e ignorado: a resposta é sempre efêmera.
+async function iniciarAvaliacao(interaction, _mensagemFuncionalidade = null) {
+  // Só interação de verdade abre avaliação: mensagem comum (!avaliar) não
+  // tem resposta efêmera e postaria a avaliação pública no canal.
+  if (!interaction || typeof interaction.isButton !== 'function') return;
   const userId = interaction.user?.id || interaction.author?.id;
   const guildId = interaction.guildId || interaction.guild?.id;
 
@@ -298,10 +239,6 @@ async function iniciarAvaliacao(interaction, mensagemFuncionalidade = null) {
 
   if (!categoriaAtual.has(userId)) {
     categoriaAtual.set(userId, 0);
-  }
-
-  if (mensagemFuncionalidade) {
-    salvarMsgFuncionalidade(interaction, mensagemFuncionalidade);
   }
 
   const registro = guildId ? await AvaliacaoPerfil.findOne({ guildId, userId }).lean().catch(() => null) : null;
@@ -324,13 +261,6 @@ async function iniciarAvaliacao(interaction, mensagemFuncionalidade = null) {
       embeds: [],
       components: [buildContinuarButton()]
     };
-    if (mensagemFuncionalidade) {
-      await mensagemFuncionalidade.edit(payload);
-      if (!interaction.deferred && !interaction.replied) {
-        try { await interaction.deferUpdate(); } catch (_) {}
-      }
-      return;
-    }
     return responderAvaliacao(interaction, payload);
   }
 
@@ -540,5 +470,6 @@ module.exports = {
   onIndicadoresBinariosSelecionados,
   onPaginaCategoria,
   onProximaCategoria,
-  onSalvarProgresso
+  onSalvarProgresso,
+  responderAvaliacao
 };

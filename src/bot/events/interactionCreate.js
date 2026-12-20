@@ -1,22 +1,12 @@
 const mensagens = require('../../features/calls/messages');
+const { responderEfemero } = require('../../features/hub/efemero');
 
 async function responderErro(interaction) {
-  const payload = { content: mensagens.erroGenerico, flags: 64 };
+  // Erro sempre efêmero e nunca editando painel público nem postando no
+  // canal: responderEfemero decide reply/update/editReply/followUp seguro.
   try {
-    if (interaction.deferred && !interaction.replied) {
-      await interaction.editReply(payload);
-      return;
-    }
-    if (interaction.replied) {
-      await interaction.followUp(payload);
-      return;
-    }
-    await interaction.reply(payload);
-  } catch {
-    if (interaction.channel?.isTextBased?.()) {
-      await interaction.channel.send(payload.content || 'Erro ao responder interação.').catch(() => {});
-    }
-  }
+    await responderEfemero(interaction, { content: mensagens.erroGenerico, embeds: [], components: [] });
+  } catch (_) { /* sem canal público como fallback */ }
 }
 
 module.exports = {
@@ -40,7 +30,7 @@ module.exports = {
       const handled = await client.features.dispatch(interaction);
       if (!handled && (
         interaction.isButton()
-        || interaction.isStringSelectMenu()
+        || (interaction.isAnySelectMenu ? interaction.isAnySelectMenu() : interaction.isStringSelectMenu())
         || interaction.isModalSubmit()
       )) {
         console.warn('[interactions] Nenhum handler registrado para a interação:', {
@@ -48,17 +38,11 @@ module.exports = {
           userId: interaction.user?.id,
           guildId: interaction.guildId
         });
-        const payload = {
+        await responderEfemero(interaction, {
           content: 'Esta opção expirou ou não está disponível. Reabra o painel e tente novamente.',
-          flags: 64
-        };
-        if (interaction.deferred && !interaction.replied) {
-          await interaction.editReply(payload);
-        } else if (interaction.replied) {
-          await interaction.followUp(payload);
-        } else {
-          await interaction.reply(payload);
-        }
+          embeds: [],
+          components: []
+        });
       }
     } catch (err) {
       const nome = interaction.commandName || interaction.customId || 'interação';

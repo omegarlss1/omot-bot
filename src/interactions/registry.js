@@ -27,7 +27,9 @@ class InteractionRegistry {
   async dispatch(interaction) {
     let list = [];
     if (interaction.isButton()) list = this.buttons;
-    else if (interaction.isStringSelectMenu()) list = this.selects;
+    // Qualquer select (string, user, role...): a busca de perfil usa
+    // UserSelectMenu e não era roteada só com isStringSelectMenu.
+    else if (interaction.isAnySelectMenu ? interaction.isAnySelectMenu() : interaction.isStringSelectMenu()) list = this.selects;
     else if (interaction.isModalSubmit()) list = this.modals;
     else return false;
 

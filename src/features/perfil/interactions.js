@@ -11,11 +11,10 @@ const {
 } = require('discord.js');
 
 const PerfilMembro = require('../../db/models/perfilMembro');
-const PainelPrincipal = require('../../db/models/painelPrincipal');
 const { getGames } = require('../games/catalog');
 const { MAPA_INDICADORES, calcularCategorias } = require('../../data/mapa_indicadores');
 const { getTitulosDoJogador, getPaginaTitulos, formatarTitulosParaTexto, extrairIconeTitulo } = require('../../data/titulos');
-const { obterMensagemFuncionalidade } = require('../hub/mensagem');
+const { responderEfemero } = require('../hub/efemero');
 
 const {
   CATEGORIAS_META,
@@ -66,7 +65,6 @@ const {
 } = require('./modals');
 
 const fichaEmAndamento = new Map();
-const painelFichaPorUsuario = new Map();
 // Estado temporário entre modal de semis e modal de finais
 const tituloEmCadastro = new Map();
 
@@ -74,80 +72,11 @@ function escapeRegex(texto) {
   return String(texto).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function chavePainelFicha(interaction) {
-  return `${interaction.guildId || interaction.guild?.id || 'dm'}:${interaction.user.id}`;
-}
-
-async function registrarPainelFicha(interaction) {
-  if (!interaction.message?.id || !interaction.guildId) return false;
-  const painel = await PainelPrincipal.findOne({ guildId: interaction.guildId }).lean().catch(() => null);
-  if (!painel || painel.funcMessageId !== interaction.message.id) return false;
-  painelFichaPorUsuario.set(chavePainelFicha(interaction), {
-    channelId: interaction.channelId || interaction.channel?.id,
-    messageId: interaction.message.id
-  });
-  return true;
-}
-
-async function registrarPainelFichaComMensagem(interaction, mensagem) {
-  if (!mensagem?.id || !interaction.guildId) return false;
-  const painel = await PainelPrincipal.findOne({ guildId: interaction.guildId }).lean().catch(() => null);
-  if (!painel || painel.funcMessageId !== mensagem.id) return false;
-  painelFichaPorUsuario.set(chavePainelFicha(interaction), {
-    channelId: mensagem.channelId || mensagem.channel?.id,
-    messageId: mensagem.id
-  });
-  return true;
-}
-
-async function obterMensagemPainelFicha(interaction) {
-  const referencia = painelFichaPorUsuario.get(chavePainelFicha(interaction));
-  if (referencia?.channelId && referencia?.messageId) {
-    const canal = interaction.client.channels.cache.get(referencia.channelId)
-      || await interaction.client.channels.fetch(referencia.channelId).catch(() => null);
-    const msg = await canal?.messages.fetch(referencia.messageId).catch(() => null);
-    if (msg) return msg;
-  }
-  return obterMensagemFuncionalidade(interaction).catch(() => null);
-}
-
+// Toda resposta de ficha/perfil/busca/admin é efêmera: clique no painel
+// público responde só para quem clicou; dentro do fluxo, atualiza a própria
+// mensagem efêmera. Nunca cria/edita a antiga mensagem pública compartilhada.
 async function responderFichaNoPainel(interaction, payload) {
-  const mensagem = await obterMensagemPainelFicha(interaction);
-  const { ephemeral, flags, content, ...editPayload } = payload;
-
-  const payloadLimpo = { ...editPayload };
-  if (content === undefined && !flags) {
-    payloadLimpo.content = '';
-  } else if (content !== undefined) {
-    payloadLimpo.content = content;
-  }
-
-  if (mensagem) {
-    if (interaction.isModalSubmit?.()) {
-      if (!interaction.deferred && !interaction.replied) {
-        try { await interaction.deferReply({ flags: 64 }); } catch (_) {}
-      }
-      await mensagem.edit(payloadLimpo);
-      try { await interaction.deleteReply(); } catch (_) {}
-      return;
-    }
-    if (interaction.isButton?.() || interaction.isStringSelectMenu?.() || interaction.isUserSelectMenu?.()) {
-      if (!interaction.deferred && !interaction.replied) {
-        try { await interaction.deferUpdate(); } catch (_) {}
-      }
-      await mensagem.edit(payloadLimpo);
-      return;
-    }
-  }
-
-  if (interaction.deferred || interaction.replied) {
-    return interaction.editReply(payloadLimpo).catch(() => null);
-  }
-  try {
-    return interaction.update(payloadLimpo).catch(() => interaction.reply(payloadLimpo));
-  } catch (_) {
-    return interaction.reply(payloadLimpo).catch(() => null);
-  }
+  return responderEfemero(interaction, payload);
 }
 
 function normalizarDadosFicha(dados = {}) {
@@ -188,14 +117,6 @@ function prepararDadosFichaSalva(perfil) {
   });
 }
 
-function salvarMsgFuncionalidadeGenerica(interaction, mensagem) {
-  if (!mensagem) return;
-  painelFichaPorUsuario.set(chavePainelFicha(interaction), {
-    channelId: mensagem.channelId || mensagem.channel?.id,
-    messageId: mensagem.id
-  });
-}
-
 // ─── Helper: renderizar aba de stats com botões admin ────────────────────────
 
 async function renderizarAbaStats(interaction, targetId, perfil = null, member = null) {
@@ -225,7 +146,9 @@ async function renderizarAbaStats(interaction, targetId, perfil = null, member =
 
 const INSTRUCOES_RANKS = 'ℹ️ **Atenção aos Ranks (X1 e X2):**\nSelecione o rank que você normalmente conquista e mantém com frequência durante as seasons. Esse dado será utilizado pela staff para balanceamento e equilíbrio justo das equipes em campeonatos internos!';
 
-async function onIniciarFicha(interaction, mensagemFuncionalidade = null) {
+// O 2º parâmetro (antiga mensagem de funcionalidade) é mantido por
+// compatibilidade de assinatura e ignorado: a resposta é sempre efêmera.
+async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;
 
   const perfilSalvo = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean();
@@ -245,17 +168,6 @@ async function onIniciarFicha(interaction, mensagemFuncionalidade = null) {
   }
 
   const payload = { content, embeds: [], components: compactarLinhasComponentes(componentes) };
-
-  if (mensagemFuncionalidade) {
-    await registrarPainelFichaComMensagem(interaction, mensagemFuncionalidade);
-    await mensagemFuncionalidade.edit(payload).catch(() => null);
-    if (!interaction.deferred && !interaction.replied) {
-      try { await interaction.deferUpdate(); } catch (_) {}
-    }
-    return;
-  }
-
-  await registrarPainelFicha(interaction);
   return responderFichaNoPainel(interaction, payload);
 }
 
@@ -500,25 +412,10 @@ async function onModalCorrecaoFicha(interaction) {
 
 // ─── VISUALIZAÇÃO DE PERFIL (ABAS) ───────────────────────────────────────────
 
-async function onVerPerfil(interaction, mensagemFuncionalidade = null) {
+async function onVerPerfil(interaction, _mensagemFuncionalidade = null) {
   const userId = interaction.user.id;
   const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId });
   const voltarAoHub = [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('hub_voltar_principal').setLabel('← Voltar ao painel').setStyle(ButtonStyle.Secondary))];
-
-  if (mensagemFuncionalidade) {
-    salvarMsgFuncionalidadeGenerica(interaction, mensagemFuncionalidade);
-    if (!perfil) {
-      await mensagemFuncionalidade.edit({ content: '❌ Você ainda não preencheu sua ficha!', embeds: [], components: voltarAoHub }).catch(() => null);
-    } else {
-      const embed = buildEmbedFicha(perfil, interaction.member);
-      const navButtons = buildNavegacaoNichosPerfil(userId, 'ficha');
-      await mensagemFuncionalidade.edit({ content: '', embeds: [embed], components: compactarLinhasComponentes(navButtons) }).catch(() => null);
-    }
-    if (!interaction.deferred && !interaction.replied) {
-      try { await interaction.deferUpdate(); } catch (_) {}
-    }
-    return;
-  }
 
   if (!perfil) {
     return responderFichaNoPainel(interaction, { content: '❌ Você ainda não preencheu sua ficha!', embeds: [], components: voltarAoHub });
@@ -559,10 +456,9 @@ async function onAbaStats(interaction) {
 
 // ─── SELEÇÃO DE PERFIL (BUSCA) ────────────────────────────────────────────────
 
-async function onAbrirSelecionarPerfil(interaction, mensagemFuncionalidade = null) {
+async function onAbrirSelecionarPerfil(interaction, _mensagemFuncionalidade = null) {
   if (!interaction.guild) {
     const payload = { content: '❌ Essa ação só funciona em servidor.', embeds: [], components: [] };
-    if (mensagemFuncionalidade) { await mensagemFuncionalidade.edit(payload).catch(() => null); return; }
     return responderFichaNoPainel(interaction, payload);
   }
 
@@ -583,12 +479,6 @@ async function onAbrirSelecionarPerfil(interaction, mensagemFuncionalidade = nul
     embeds: [],
     components: compactarLinhasComponentes([rowSelect, rowAcoes])
   };
-
-  if (mensagemFuncionalidade) {
-    salvarMsgFuncionalidadeGenerica(interaction, mensagemFuncionalidade);
-    await mensagemFuncionalidade.edit(payload).catch(() => null);
-    return;
-  }
 
   return responderFichaNoPainel(interaction, payload);
 }
@@ -1020,5 +910,6 @@ module.exports = {
   onSelectVerPerfil: onSelectUserPerfil,
   onSelectFichaOpcao,
   onVoltarNicks,
-  onIniciarFicha
+  onIniciarFicha,
+  responderFichaNoPainel
 };

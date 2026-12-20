@@ -1,4 +1,3 @@
-const { iniciarAvaliacao } = require('../../features/avaliacao/interactions');
 const { aoMensagem } = require('../../features/hub/painelVivo');
 
 module.exports = {
@@ -10,6 +9,8 @@ module.exports = {
     const texto = message.content.trim();
     if (!/^!avaliar$/i.test(texto) && !/^\/avaliar$/i.test(texto)) return;
 
-    await iniciarAvaliacao(message);
+    // Avaliação 75 é fluxo efêmero de interação; por mensagem comum só
+    // apontamos para o botão do painel, sem postar a avaliação no canal.
+    await message.reply('📝 A avaliação dos 75 indicadores é privada: usa o botão **Avaliar 75 categorias** no painel principal.').catch(() => {});
   }
 };

@@ -1,37 +1,12 @@
-const PainelPrincipal = require('../../db/models/painelPrincipal');
-
-async function obterMensagemFuncionalidade(interaction) {
-  const guildId = interaction.guildId || interaction.guild?.id;
-  const canal = interaction.channel;
-  let dados = guildId ? await PainelPrincipal.findOne({ guildId }).catch(() => null) : null;
-  let mensagem = null;
-
-  if (dados?.funcMessageId) {
-    mensagem = await canal.messages.fetch(dados.funcMessageId).catch(() => null);
-  }
-
-  if (!mensagem) {
-    mensagem = await canal.send({
-      content: '👇 Selecione uma opção no painel acima',
-      embeds: [],
-      components: []
-    });
-    if (guildId) {
-      dados = await PainelPrincipal.findOneAndUpdate(
-        { guildId },
-        {
-          guildId,
-          canalId: canal.id,
-          hubMessageId: interaction.message.id,
-          hubChannelId: canal.id,
-          funcMessageId: mensagem.id
-        },
-        { upsert: true, new: true }
-      );
-    }
-  }
-
-  return mensagem;
+// DEPRECADO: a antiga "mensagem de funcionalidade" pública e compartilhada
+// foi aposentada — ela quebrava o hub como mensagem única e misturava/
+// expunha fichas de membros diferentes na mesma mensagem.
+//
+// Os fluxos do hub agora respondem de forma efêmera (ver ./efemero.js).
+// Esta função fica só por compatibilidade de import e nunca cria nem
+// edita mensagem pública: sempre retorna null.
+async function obterMensagemFuncionalidade() {
+  return null;
 }
 
 module.exports = { obterMensagemFuncionalidade };

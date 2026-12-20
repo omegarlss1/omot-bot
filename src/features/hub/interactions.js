@@ -1,6 +1,6 @@
 const { ActionRowBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { obterMensagemFuncionalidade } = require('./mensagem');
-const PainelPrincipal = require('../../db/models/painelPrincipal');
+const { responderEfemero } = require('./efemero');
 const { registerHub } = require('./painelHub');
 
 let avaliacaoModule = null;
@@ -59,16 +59,14 @@ function buildPlaceholderFuncionalidade() {
   };
 }
 
+// Botões antigos do painel principal (hub_btn_*): sem deferUpdate e sem
+// mensagem de funcionalidade — cada handler responde efêmero para quem
+// clicou (reply flags 64 no painel público, update dentro do fluxo).
 async function processarBotaoHub(interaction, rota) {
-  if (!interaction.deferred && !interaction.replied) {
-    try { await interaction.deferUpdate(); } catch (_) {}
-  }
-  const mensagemFuncionalidade = await obterMensagemFuncionalidade(interaction);
-
-  if (rota === 'avaliar_75') return getAvaliacaoModule().iniciarAvaliacao(interaction, mensagemFuncionalidade);
-  if (rota === 'ver_meu_perfil') return getPerfilModule().onVerPerfil(interaction, mensagemFuncionalidade);
-  if (rota === 'ver_outros_perfis') return getPerfilModule().onAbrirSelecionarPerfil(interaction, mensagemFuncionalidade);
-  if (rota === 'editar_ficha') return getPerfilModule().onIniciarFicha(interaction, mensagemFuncionalidade);
+  if (rota === 'avaliar_75') return getAvaliacaoModule().iniciarAvaliacao(interaction);
+  if (rota === 'ver_meu_perfil') return getPerfilModule().onVerPerfil(interaction);
+  if (rota === 'ver_outros_perfis') return getPerfilModule().onAbrirSelecionarPerfil(interaction);
+  if (rota === 'editar_ficha') return getPerfilModule().onIniciarFicha(interaction);
 }
 
 function onBtnAvaliar75(interaction) { return processarBotaoHub(interaction, 'avaliar_75'); }
@@ -77,7 +75,14 @@ function onBtnVerOutrosPerfis(interaction) { return processarBotaoHub(interactio
 function onBtnEditarFicha(interaction) { return processarBotaoHub(interaction, 'editar_ficha'); }
 
 async function onVoltarPainelPrincipal(interaction) {
-  return interaction.update(buildPlaceholderFuncionalidade());
+  // Dentro do fluxo efêmero, atualiza a própria mensagem efêmera e encerra.
+  // Num painel público (mensagem antiga), responde efêmero — nunca sobrescreve
+  // o painel compartilhado com update.
+  return responderEfemero(interaction, {
+    content: '✅ Pronto! O painel principal continua aí no canal — toca num botão dele quando quiser continuar.',
+    embeds: [],
+    components: []
+  });
 }
 
 function register(registry) {
@@ -89,4 +94,11 @@ function register(registry) {
   registerHub(registry);
 }
 
-module.exports = { register, buildPainelPrincipal, buildPlaceholderFuncionalidade, obterMensagemFuncionalidade };
+module.exports = {
+  register,
+  buildPainelPrincipal,
+  buildPlaceholderFuncionalidade,
+  obterMensagemFuncionalidade,
+  processarBotaoHub,
+  onVoltarPainelPrincipal
+};
