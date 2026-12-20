@@ -112,7 +112,7 @@ function parearChaves(times, semente = Math.random) {
 
 function gerarJanelaCheckIn(partida, estimatedStartAt = new Date(), checkinConfig = {}) {
   const inicioPartida = new Date(estimatedStartAt);
-  const antesMin = Number(checkinConfig?.antesMin ?? 15);
+  const antesMin = Number(checkinConfig?.antesMin ?? 30);
   const toleranciaMin = Number(checkinConfig?.toleranciaMin ?? 5);
   return {
     inicio: new Date(inicioPartida.getTime() - antesMin * 60 * 1000),
