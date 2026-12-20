@@ -32,7 +32,8 @@ function buildHub() {
     new ButtonBuilder().setCustomId('hub_btn_ajuda').setLabel('Ajuda').setEmoji('🆘').setStyle(ButtonStyle.Secondary)
   );
   const linha3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('hub_btn_jornada').setLabel('Minha Jornada').setEmoji('🧭').setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId('hub_btn_jornada').setLabel('Minha Jornada').setEmoji('🧭').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('hub_btn_rankings').setLabel('Rankings').setEmoji('📊').setStyle(ButtonStyle.Secondary)
   );
   return { embeds: [embed], components: [linha1, linha2, linha3] };
 }
