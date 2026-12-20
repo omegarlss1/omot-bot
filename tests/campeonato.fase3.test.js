@@ -136,7 +136,8 @@ test('painel de inscrição resume vagas e oferece apenas as duas ações princi
     assert.deepEqual(painel.components.flat().map((botao) => botao.label), [
       'Inscrever Time',
       'Inscrever Externo',
-      'Inscrição Individual'
+      'Inscrição Individual',
+      '🆘 Preciso de ajuda'
     ]);
   });
 });

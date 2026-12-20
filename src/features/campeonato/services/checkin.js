@@ -127,7 +127,7 @@ async function registrarWO({ partidaId, timeVencedorId, motivo, declaranteId, ju
   };
   const claim = await Partida.updateOne(
     { _id: partidaId, status: { $nin: ['FINALIZADA', 'WO', 'CANCELADA'] } },
-    { $set: atualizacao }
+    { $set: atualizacao, $push: { historico: { tipo: 'WO', por: declaranteId, motivo, em: new Date() } } }
   );
   if (!claim.modifiedCount) throw new CheckinError('Partida já finalizada.', 'CHECKIN_JA_FINALIZADA');
   await Time.updateOne(
@@ -147,7 +147,7 @@ async function registrarWO({ partidaId, timeVencedorId, motivo, declaranteId, ju
 async function abrirRevisaoWO(partidaId, motivo) {
   const claim = await Partida.updateOne(
     { _id: partidaId, status: 'AGUARDANDO_CHECKIN' },
-    { $set: { status: 'AGUARDANDO_REVISAO_WO', woRevisao: { motivo, solicitadoEm: new Date() } } }
+    { $set: { status: 'AGUARDANDO_REVISAO_WO', woRevisao: { motivo, solicitadoEm: new Date() } }, $push: { historico: { tipo: 'REVISAO_WO', motivo, em: new Date() } } }
   );
   return { ok: Boolean(claim.modifiedCount) };
 }

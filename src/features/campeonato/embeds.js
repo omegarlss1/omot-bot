@@ -258,7 +258,9 @@ function embedPainelPartida({ partida, timeA, timeB }) {
         }]
       } : {})
     }],
-    components: [controles]
+    components: partida.campeonatoId
+      ? [controles, [{ type: 2, style: 2, label: '🆘 Preciso de ajuda', custom_id: 'btn_camp_ajuda_' + partida.campeonatoId }]]
+      : [controles]
   };
 }
 
@@ -512,7 +514,7 @@ function embedPainelInscricao(campeonato, totalInscritos) {
         }
       ]
     }],
-    components
+    components: [...components, [{ type: 2, style: 2, label: '🆘 Preciso de ajuda', custom_id: 'btn_camp_ajuda_' + campeonato._id }]]
   };
 }
 
