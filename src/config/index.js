@@ -45,6 +45,10 @@ module.exports = {
   discord: {
     canalPingsId: optionalEnv('CANAL_PINGS_ID', null)
   },
+  backup: {
+    canalId: optionalEnv('BACKUP_CHANNEL_ID', null),
+    chave: optionalEnv('BACKUP_ENCRYPTION_KEY', null)
+  },
   games: GAMES,
   ranks: RANKS,
   campeonato: {

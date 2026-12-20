@@ -1,10 +1,13 @@
 const { syncGuildGames } = require('../../features/games/catalog');
+const { agendarBackup } = require('../../features/backup/backup');
 
 module.exports = {
   name: 'clientReady',
   once: true,
   async execute(client) {
     console.log(`🤖 Ômot online como ${client.user.tag}!`);
+
+    agendarBackup(client);
 
     await client.stores.gatilhos.load();
     await client.stores.calls.load(client);

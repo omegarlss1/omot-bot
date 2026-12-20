@@ -1,6 +1,7 @@
 const express = require('express');
 const config = require('../config');
 const { isDbReady } = require('../db/connect');
+const { ultimoBackup } = require('../features/backup/backup');
 const { REST, Routes } = require('discord.js');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,7 +21,8 @@ function startHttpServer(getBotStatus, getClient) {
       status: ok ? 'ok' : 'degraded',
       mongo: isDbReady(),
       discord: Boolean(bot.ready),
-      tag: bot.tag || null
+      tag: bot.tag || null,
+      lastBackupAt: ultimoBackup()
     });
   });
 
