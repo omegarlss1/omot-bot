@@ -110,11 +110,13 @@ function parearChaves(times, semente = Math.random) {
   return partidas;
 }
 
-function gerarJanelaCheckIn(partida, estimatedStartAt = new Date()) {
+function gerarJanelaCheckIn(partida, estimatedStartAt = new Date(), checkinConfig = {}) {
   const inicioPartida = new Date(estimatedStartAt);
+  const antesMin = Number(checkinConfig?.antesMin ?? 15);
+  const toleranciaMin = Number(checkinConfig?.toleranciaMin ?? 5);
   return {
-    inicio: new Date(inicioPartida.getTime() - 5 * 60 * 1000),
-    fim: new Date(inicioPartida.getTime() + 5 * 60 * 1000)
+    inicio: new Date(inicioPartida.getTime() - antesMin * 60 * 1000),
+    fim: new Date(inicioPartida.getTime() + toleranciaMin * 60 * 1000)
   };
 }
 
@@ -234,7 +236,7 @@ async function persistirPlano({
       timeA: sourceA.tipo === 'time' ? sourceA.timeId : null,
       timeB: sourceB.tipo === 'time' ? sourceB.timeId : null,
       estimatedStartAt,
-      janelaCheckIn: gerarJanelaCheckIn(node, estimatedStartAt),
+      janelaCheckIn: gerarJanelaCheckIn(node, estimatedStartAt, campeonato.checkinConfig),
       status: 'AGUARDANDO_CHECKIN',
       duelos: await criarDuelosPartida(
         campeonato.modo,
@@ -488,7 +490,7 @@ async function criarFinalReset(partida) {
     timeA: partida.timeA,
     timeB: partida.timeB,
     estimatedStartAt: startAt,
-    janelaCheckIn: gerarJanelaCheckIn(partida, startAt),
+    janelaCheckIn: gerarJanelaCheckIn(partida, startAt, campeonato.checkinConfig),
     status: 'AGUARDANDO_CHECKIN',
     duelos: await criarDuelosPartida(campeonato.modo, partida.timeA, partida.timeB),
     bracketMeta: {
@@ -528,6 +530,14 @@ async function propagarResultadoPartida(partidaId) {
       proxima[campo] = timeId;
       if (proxima.timeA && proxima.timeB && !proxima.duelos?.length) {
         proxima.duelos = await criarDuelosPartida(proxima.bracketMeta?.modo, proxima.timeA, proxima.timeB);
+      }
+      if (proxima.timeA && proxima.timeB && proxima.status === 'AGUARDANDO_CHECKIN'
+        && proxima.janelaCheckIn?.fim && new Date(proxima.janelaCheckIn.fim) < new Date()) {
+        const camp = await Campeonato.findById(proxima.campeonatoId).lean();
+        const novoInicio = new Date(Date.now() + Number(camp?.intervaloPartidasMin || 20) * 60 * 1000);
+        proxima.estimatedStartAt = novoInicio;
+        proxima.janelaCheckIn = gerarJanelaCheckIn(proxima, novoInicio, camp?.checkinConfig);
+        proxima.lembretesCheckIn = { abertura: false, cincoMin: false, vencimento: false };
       }
       await proxima.save();
       atualizadas.push(proxima);

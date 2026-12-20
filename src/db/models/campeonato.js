@@ -30,6 +30,10 @@ const campeonatoSchema = new mongoose.Schema({
   dataEvento: { type: Date, default: null },
   dataLimiteInscricoes: { type: Date, default: null },
   intervaloPartidasMin: { type: Number, default: 20, min: 1, max: 120 },
+  checkinConfig: {
+    antesMin: { type: Number, default: 15, min: 0, max: 120 },
+    toleranciaMin: { type: Number, default: 5, min: 0, max: 60 }
+  },
   fasesEstimadas: { type: Number, default: null },
   startAt: { type: Date, default: null },
   canais: {

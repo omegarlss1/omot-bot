@@ -9,6 +9,8 @@ const jogadorSchema = new mongoose.Schema({
   partidasJogadas: { type: Number, default: 0 },
   origem: { type: String, enum: ['DISCORD', 'WHATSAPP'], default: 'DISCORD' },
   telefone: { type: String, default: null },
+  discordVinculadoId: { type: String, default: null },
+  procuracaoResponsavelId: { type: String, default: null },
   inscritoEm: { type: Date, default: Date.now }
 }, { _id: false });
 
@@ -30,6 +32,10 @@ const timeSchema = new mongoose.Schema({
     }
   },
   nome: { type: String, default: null, trim: true },
+  statusInscricao: { type: String, enum: ['CONFIRMADA', 'PENDENTE_REVISAO', 'RECUSADA'], default: 'CONFIRMADA' },
+  revisaoMotivo: { type: String, default: null },
+  revisadoPor: { type: String, default: null },
+  canaisJornadaMessageId: { type: String, default: null },
   canais: {
     texto: { type: String, default: null },
     voz: { type: String, default: null }

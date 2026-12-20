@@ -5,6 +5,7 @@ const STATUS_PARTIDA = [
   'AGUARDANDO_PLACAR',
   'AGUARDANDO_VALIDACAO',
   'EM_DISPUTA_ORGANIZADOR',
+  'AGUARDANDO_REVISAO_WO',
   'FINALIZADA',
   'CANCELADA',
   'WO'
@@ -22,7 +23,9 @@ const dueloSchema = new mongoose.Schema({
 const checkinSchema = new mongoose.Schema({
   fez: { type: Boolean, default: false },
   timestamp: { type: Date, default: null },
-  porUserId: { type: String, default: null }
+  porUserId: { type: String, default: null },
+  modo: { type: String, enum: ['CAPITAO', 'JOGADOR', 'ORGANIZADOR', 'PROCURACAO', null], default: null },
+  procuracao: { type: Boolean, default: false }
 }, { _id: false });
 
 const placarEnviadoSchema = new mongoose.Schema({
@@ -70,6 +73,17 @@ const partidaSchema = new mongoose.Schema({
   canalDiscordId: { type: String, default: null },
   mensagemDiscordId: { type: String, default: null },
   threadDiscordId: { type: String, default: null },
+  lembretesCheckIn: {
+    abertura: { type: Boolean, default: false },
+    cincoMin: { type: Boolean, default: false },
+    vencimento: { type: Boolean, default: false }
+  },
+  woRevisao: {
+    motivo: { type: String, default: null },
+    solicitadoEm: { type: Date, default: null },
+    decididoPor: { type: String, default: null },
+    decisao: { type: String, default: null }
+  },
   criadoEm: { type: Date, default: Date.now }
 }, { timestamps: true });
 

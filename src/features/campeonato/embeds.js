@@ -332,7 +332,8 @@ function embedPainelAdmin({ campeonato, totalTimes = 0 }) {
   const botoes = [
     [
       { type: 2, style: 1, label: '📊 Classificação', custom_id: 'btn_camp_ver_classificacao', emoji: { name: '📊' } },
-      { type: 2, style: 1, label: '👥 Gerenciar Times', custom_id: 'btn_camp_gerenciar_times_' + campeonato._id, emoji: { name: '👥' } }
+      { type: 2, style: 1, label: '👥 Gerenciar Times', custom_id: 'btn_camp_gerenciar_times_' + campeonato._id, emoji: { name: '👥' } },
+      { type: 2, style: 2, label: '📣 Broadcast', custom_id: 'btn_camp_broadcast', emoji: { name: '📣' } }
     ],
     [
       {
@@ -344,9 +345,6 @@ function embedPainelAdmin({ campeonato, totalTimes = 0 }) {
         disabled: campeonato.status === 'INSCRICOES_ABERTAS'
       },
       { type: 2, style: 1, label: '🔒 Encerrar inscrições', custom_id: 'btn_camp_fechar_inscricoes_' + campeonato._id, emoji: { name: '🔒' } }
-    ],
-    [
-      { type: 2, style: 2, label: '📣 Broadcast', custom_id: 'btn_camp_broadcast', emoji: { name: '📣' } }
     ]
   ];
   

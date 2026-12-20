@@ -16,7 +16,7 @@ function dentroDaJanela(partida, agora = new Date()) {
   return agora >= inicio && agora <= fim;
 }
 
-async function registrarCheckIn(partidaId, timeId, userId, ehOrganizador = false) {
+async function registrarCheckIn(partidaId, timeId, userId, ehOrganizador = false, opcoes = {}) {
   const partida = await Partida.findById(partidaId);
   if (!partida) throw new CheckinError('Partida não encontrada.', 'CHECKIN_PARTIDA_NAO_ENCONTRADA');
   if (!partida.timeA || !partida.timeB) {
@@ -44,7 +44,11 @@ async function registrarCheckIn(partidaId, timeId, userId, ehOrganizador = false
   const lado = time ? (ehTimeA ? 'A' : 'B') : null;
   const campo = lado ? (ehTimeA ? 'checkIns.timeA' : 'checkIns.timeB') : null;
   const atualizacao = {};
-  if (campo) atualizacao[campo] = { fez: true, timestamp: new Date(), porUserId: userId };
+  if (campo) atualizacao[campo] = {
+    fez: true, timestamp: new Date(), porUserId: userId,
+    modo: opcoes.modo || (ehOrganizador ? 'ORGANIZADOR' : 'CAPITAO'),
+    procuracao: Boolean(opcoes.procuracao)
+  };
   const outroCampo = lado === 'A' ? partida.checkIns?.timeB : partida.checkIns?.timeA;
   if (outroCampo?.fez) atualizacao.status = 'AGUARDANDO_PLACAR';
   await Partida.updateOne(
@@ -61,7 +65,7 @@ async function registrarCheckIn(partidaId, timeId, userId, ehOrganizador = false
   return { ok: true, lado, partidaIniciada: Boolean(outroCampo?.fez) };
 }
 
-async function registrarCheckInOrganizador(partidaId, lado, organizadorId) {
+async function registrarCheckInOrganizador(partidaId, lado, organizadorId, opcoes = {}) {
   const partida = await Partida.findById(partidaId);
   if (!partida) throw new CheckinError('Partida não encontrada.', 'CHECKIN_PARTIDA_NAO_ENCONTRADA');
   if (!partida.timeA || !partida.timeB) {
@@ -71,7 +75,11 @@ async function registrarCheckInOrganizador(partidaId, lado, organizadorId) {
   if (!['A', 'B'].includes(lado)) throw new CheckinError('Lado inválido.', 'CHECKIN_LADO_INVALIDO');
   const campo = lado === 'A' ? 'checkIns.timeA' : 'checkIns.timeB';
   const outroCampo = lado === 'A' ? partida.checkIns?.timeB : partida.checkIns?.timeA;
-  const atualizacao = { [campo]: { fez: true, timestamp: new Date(), porUserId: organizadorId } };
+  const atualizacao = { [campo]: {
+    fez: true, timestamp: new Date(), porUserId: organizadorId,
+    modo: opcoes.procuracao ? 'PROCURACAO' : 'ORGANIZADOR',
+    procuracao: Boolean(opcoes.procuracao)
+  } };
   if (outroCampo?.fez) atualizacao.status = 'AGUARDANDO_PLACAR';
   await Partida.updateOne({ _id: partidaId }, { $set: atualizacao });
   emitir(EVENTOS.CHECKIN_REALIZADO, { partidaId, lado, porOrganizador: organizadorId, partidaIniciada: Boolean(outroCampo?.fez) });
@@ -103,7 +111,7 @@ async function registrarWO({ partidaId, timeVencedorId, motivo, declaranteId, ju
   if (!partida.timeA || !partida.timeB) {
     throw new CheckinError('Esta partida ainda aguarda a definição dos dois times.', 'CHECKIN_TIMES_INDEFINIDOS');
   }
-  if (partida.status === 'FINALIZADA' || partida.status === 'WO') {
+  if (['FINALIZADA', 'WO', 'CANCELADA'].includes(partida.status)) {
     throw new CheckinError('Partida já finalizada.', 'CHECKIN_JA_FINALIZADA');
   }
   const ehTimeA = String(partida.timeA) === String(timeVencedorId);
@@ -117,10 +125,14 @@ async function registrarWO({ partidaId, timeVencedorId, motivo, declaranteId, ju
     vencedorId: timeVencedorId,
     woDeclarado: { por: declaranteId, motivo, timestamp: new Date() }
   };
-  await Partida.updateOne({ _id: partidaId }, { $set: atualizacao });
+  const claim = await Partida.updateOne(
+    { _id: partidaId, status: { $nin: ['FINALIZADA', 'WO', 'CANCELADA'] } },
+    { $set: atualizacao }
+  );
+  if (!claim.modifiedCount) throw new CheckinError('Partida já finalizada.', 'CHECKIN_JA_FINALIZADA');
   await Time.updateOne(
     { _id: timeVencedorId },
-    { $inc: { vitorias: 1, pontos: 3, woDados: 0, partidasAnuladasPorWO: [] } }
+    { $inc: { vitorias: 1, pontuacao: 3, woDados: 1 } }
   );
   const perdedorId = ehTimeA ? partida.timeB : partida.timeA;
   await Time.updateOne(
@@ -132,7 +144,16 @@ async function registrarWO({ partidaId, timeVencedorId, motivo, declaranteId, ju
   return { ok: true };
 }
 
+async function abrirRevisaoWO(partidaId, motivo) {
+  const claim = await Partida.updateOne(
+    { _id: partidaId, status: 'AGUARDANDO_CHECKIN' },
+    { $set: { status: 'AGUARDANDO_REVISAO_WO', woRevisao: { motivo, solicitadoEm: new Date() } } }
+  );
+  return { ok: Boolean(claim.modifiedCount) };
+}
+
 module.exports = {
+  abrirRevisaoWO,
   registrarCheckIn,
   registrarCheckInOrganizador,
   verificarAdversarioFaltou,

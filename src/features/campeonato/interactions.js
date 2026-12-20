@@ -15,6 +15,7 @@ const { calcularClassificacao } = require('./services/classificacao');
 const { finalizarCampeonato, obterClassificacaoFinal, FinalizacaoError } = require('./services/finalizacao');
 const { cancelarCampeonato, reabrirCampeonato, excluirCampeonatos, desclassificarTime, ajustarPlacar, AdminError } = require('./services/admin');
 const { notificarCampeao, anunciarNoCanal } = require('./services/notificacoes');
+const { resumoTorre, decidirCheckInVencido, origemLado, textoWhatsApp, capitaoDoTime } = require('./services/torreControle');
 const Campeonato = require('../../db/models/campeonato');
 const Evento = require('../../db/models/evento');
 const Partida = require('../../db/models/partida');
@@ -97,6 +98,31 @@ function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [
     return `**${fase}** — ${timeA?.nome || 'A definir'} ${placar} ${timeB?.nome || 'A definir'}\nTime A: ${checkin('timeA', timeA)} | Time B: ${checkin('timeB', timeB)} · ${status}`;
   });
 
+  const torre = resumoTorre({ campeonato, times, partidas });
+  const linhasTorre = [
+    `**Progresso:** ${torre.progresso.concluidas}/${torre.progresso.total} partidas concluídas · ${torre.progresso.times} time(s)`,
+    `**Agora:** 🟢 ${torre.agora.aoVivo} ao vivo · 🟡 ${torre.agora.checkin} aguardando check-in · 🧾 ${torre.agora.validar} placar(es) p/ validar`,
+    `**Próxima ação:** ${torre.proximaAcao}`,
+    '',
+    torre.alertas.length ? `**⚠️ Precisa de você (${torre.alertas.length})**` : '**✅ Nada travado agora.**',
+    ...torre.alertas.slice(0, 5).map((a, i) => `${i + 1}. ${a.titulo}\n   ${a.detalhe}`),
+    ...(torre.alertas.length > 5 ? [`… e mais ${torre.alertas.length - 5} item(ns) na fila.`] : [])
+  ];
+  const rotulosAcao = {
+    abrir_partida: 'Abrir partida', chamar_capitaes: 'Chamar capitães', estender_prazo: 'Estender 5 min',
+    checkin_manual: 'Check-in manual', revisar_wo: 'Revisar W.O.', registrar_wo: 'Registrar W.O.',
+    ver_prints: 'Ver prints', ajustar_placar: 'Ajustar placar', gerenciar_times: 'Gerenciar times',
+    aprovar_inscricao: 'Aprovar inscrição', recusar_inscricao: 'Recusar inscrição',
+    abrir_ajuda: 'Abrir ajuda', resolver_ajuda: 'Resolver ajuda'
+  };
+  const botoesTorre = torre.alertas.slice(0, 2).flatMap((alerta) =>
+    (alerta.acoes || []).slice(0, 2).map((acao) => ({
+      type: 2, style: acao === 'registrar_wo' ? 4 : 1,
+      label: rotulosAcao[acao] || acao,
+      custom_id: `btn_camp_torre_${acao}_${alerta.partidaId || alerta.timeId || alerta.ajudaId}`
+    }))
+  ).slice(0, 5);
+
   const admin = campeonato.arquivado
     ? {
       embeds: [{
@@ -110,6 +136,11 @@ function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [
   return {
     embeds: [
       {
+        title: `🛠️ Torre de controle — ${campeonato.nome}`,
+        description: limitarTextoPainel(linhasTorre, 3000),
+        color: torre.alertas.length ? 0xFF8C00 : 0x23A559
+      },
+      {
         title: `👥 Inscritos — ${campeonato.nome}`,
         description: limitarTextoPainel(linhasInscritos, 2300),
         color: 0x00C2FF
@@ -121,7 +152,7 @@ function buildPainelOrganizadorCampeonato({ campeonato, times = [], partidas = [
       },
       ...admin.embeds
     ],
-    components: toActionRows(admin.components)
+    components: toActionRows([...(botoesTorre.length && !campeonato.arquivado ? [botoesTorre] : []), ...admin.components].slice(0, 5))
   };
 }
 
@@ -2163,6 +2194,118 @@ async function onSelectJogadoresTime(interaction) {
   return interaction.editReply({ content: `✅ Time **${time.nome}** atualizado com ${jogadores.length} jogador(es).` });
 }
 
+async function onBotaoTorre(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const match = interaction.customId.match(/^btn_camp_torre_([a-z_]+)_([a-f0-9]{24})$/);
+  if (!match) return interaction.reply({ content: 'Ação inválida.', flags: 64 });
+  const [, acao, alvoId] = match;
+
+  if (acao === 'aprovar_inscricao' || acao === 'recusar_inscricao') {
+    const time = await Time.findByIdAndUpdate(alvoId, {
+      $set: {
+        statusInscricao: acao === 'aprovar_inscricao' ? 'CONFIRMADA' : 'RECUSADA',
+        revisadoPor: interaction.user.id,
+        revisaoMotivo: null
+      }
+    }, { new: true });
+    if (!time) return interaction.reply({ content: 'Inscrição não encontrada.', flags: 64 });
+    solicitarAtualizacaoPainelOrganizador(time.campeonatoId);
+    return interaction.reply({
+      content: acao === 'aprovar_inscricao'
+        ? `✅ Inscrição de **${time.nome || 'time'}** aprovada e ocupando vaga.`
+        : `🚫 Inscrição de **${time.nome || 'time'}** recusada (histórico preservado).`,
+      flags: 64
+    });
+  }
+
+  const partida = await Partida.findById(alvoId).lean();
+  if (!partida) return interaction.reply({ content: 'Partida não encontrada.', flags: 64 });
+  const [campeonato, timeA, timeB] = await Promise.all([
+    Campeonato.findById(partida.campeonatoId).lean(),
+    Time.findById(partida.timeA).lean(),
+    Time.findById(partida.timeB).lean()
+  ]);
+  const confronto = `${timeA?.nome || 'Time A'} x ${timeB?.nome || 'Time B'}`;
+
+  if (acao === 'abrir_partida' || acao === 'ver_prints' || acao === 'ajustar_placar') {
+    const destino = partida.threadDiscordId || partida.canalDiscordId;
+    return interaction.reply({
+      content: destino ? `Partida **${confronto}**: <#${destino}>` : `Partida **${confronto}** ainda sem canal/thread publicado.`,
+      flags: 64
+    });
+  }
+  if (acao === 'chamar_capitaes') {
+    const mencoes = [timeA, timeB].map((time) => {
+      const capitao = capitaoDoTime(time);
+      return capitao && origemLado(time) === 'DISCORD' ? `<@${capitao.userId}>` : null;
+    }).filter(Boolean).join(' ');
+    const textosWhats = [timeA, timeB].filter((time) => time && origemLado(time) === 'WHATSAPP')
+      .map((time) => `\n📱 WhatsApp (${time.nome}): ${textoWhatsApp({ campeonato, partida, time, adversario: time === timeA ? timeB : timeA })}`).join('');
+    const canalId = partida.canalDiscordId || campeonato?.canais?.organizador;
+    const canal = canalId ? await interaction.client.channels.fetch(canalId).catch(() => null) : null;
+    if (canal?.isTextBased?.()) {
+      await canal.send({ content: `📣 **Organização chamando** — ${confronto}. ${mencoes} respondam por aqui, por favor.` }).catch(() => {});
+    }
+    return interaction.reply({ content: `Capitães chamados para **${confronto}**.${textosWhats}`, flags: 64 });
+  }
+  if (acao === 'estender_prazo') {
+    const novoFim = new Date(Math.max(Date.now(), new Date(partida.janelaCheckIn.fim).getTime()) + 5 * 60 * 1000);
+    await Partida.updateOne({ _id: partida._id }, {
+      $set: { 'janelaCheckIn.fim': novoFim, 'lembretesCheckIn.cincoMin': false, 'lembretesCheckIn.vencimento': false }
+    });
+    solicitarAtualizacaoPainelOrganizador(partida.campeonatoId);
+    return interaction.reply({ content: `⏳ Check-in de **${confronto}** estendido até <t:${Math.floor(novoFim / 1000)}:t>.`, flags: 64 });
+  }
+  if (acao === 'checkin_manual') {
+    const opcoes = [
+      { label: `Confirmar ${timeA?.nome || 'Time A'}`, value: `${partida._id}:A`, description: origemLado(timeA) === 'WHATSAPP' ? 'Por procuração registrada' : 'Capitão/time presente' },
+      { label: `Confirmar ${timeB?.nome || 'Time B'}`, value: `${partida._id}:B`, description: origemLado(timeB) === 'WHATSAPP' ? 'Por procuração registrada' : 'Capitão/time presente' }
+    ];
+    return interaction.reply({
+      content: `Check-in manual de **${confronto}** — escolha explicitamente o lado:`,
+      components: [new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder().setCustomId('select_camp_checkin_manual').setPlaceholder('Qual lado confirmou?').addOptions(opcoes)
+      )],
+      flags: 64
+    });
+  }
+  if (acao === 'registrar_wo' || acao === 'revisar_wo') {
+    const decisao = decidirCheckInVencido({ campeonato, partida, timeA, timeB });
+    if (acao === 'registrar_wo' && decisao.acao !== 'wo_automatico') {
+      return interaction.reply({ content: `Este caso não é W.O. automático: ${decisao.motivo}`, flags: 64 });
+    }
+    const vencedor = decisao.vencedorLado === 'B' ? timeB : timeA;
+    return interaction.reply({
+      content: `⚠️ **${confronto}**\n${decisao.motivo}\nRegistrar W.O. com vitória de **${vencedor?.nome || 'time presente'}**?`,
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`btn_camp_torre_wo_confirmar_${partida._id}`).setLabel('Confirmar W.O.').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`btn_camp_torre_estender_prazo_${partida._id}`).setLabel('Estender 5 min').setStyle(ButtonStyle.Secondary)
+      )],
+      flags: 64
+    });
+  }
+  if (acao === 'wo_confirmar') {
+    const decisao = decidirCheckInVencido({ campeonato, partida, timeA, timeB });
+    const vencedor = decisao.vencedorLado === 'B' ? timeB : timeA;
+    if (!vencedor) return interaction.reply({ content: 'Não foi possível determinar o vencedor.', flags: 64 });
+    await registrarWO({
+      partidaId: partida._id, timeVencedorId: vencedor._id,
+      motivo: decisao.motivo, declaranteId: interaction.user.id, juiz: true
+    });
+    await Partida.updateOne({ _id: partida._id }, {
+      $set: { 'woRevisao.decididoPor': interaction.user.id, 'woRevisao.decisao': 'WO' }
+    });
+    solicitarAtualizacaoPainelOrganizador(partida.campeonatoId);
+    return interaction.update({ content: `✅ W.O. registrado em **${confronto}**, vitória de **${vencedor.nome}**.`, components: [] });
+  }
+  if (acao === 'gerenciar_times') {
+    return interaction.reply({ content: 'Use **Gerenciar Times** no painel para completar a formação.', flags: 64 });
+  }
+  return interaction.reply({ content: 'Ação ainda não disponível.', flags: 64 });
+}
+
 async function onBotaoBroadcast(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   const modal = new ModalBuilder().setCustomId('modal_camp_broadcast').setTitle('Enviar broadcast');
@@ -2176,7 +2319,9 @@ async function onSelectCheckInOrganizador(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   const [partidaId, lado] = interaction.values[0].split(':');
   try {
-    const resultado = await registrarCheckInOrganizador(partidaId, lado, interaction.user.id);
+    const partidaSel = await Partida.findById(partidaId).lean();
+    const timeSel = partidaSel ? await Time.findById(lado === 'A' ? partidaSel.timeA : partidaSel.timeB).lean() : null;
+    const resultado = await registrarCheckInOrganizador(partidaId, lado, interaction.user.id, { procuracao: origemLado(timeSel) === 'WHATSAPP' });
     return interaction.reply({ content: resultado.partidaIniciada ? '✅ Check-in registrado. Partida liberada para placar.' : '✅ Check-in manual registrado.', flags: 64 });
   } catch (error) {
     if (error instanceof CheckinError) return interaction.reply({ content: error.message, flags: 64 });
@@ -3136,15 +3281,24 @@ async function onBotaoCheckIn(interaction) {
   }
   await interaction.deferReply({ flags: 64 });
   try {
-    const todos = await Time.find({});
     const membro = interaction.guild?.members?.cache?.get(interaction.user.id);
     const ehOrganizador = temPermissaoOrganizador(membro);
-    const meuTime = todos.find((t) => (t.jogadores || []).some((j) => String(j.userId) === String(interaction.user.id)));
-    if (!meuTime && !ehOrganizador) {
-      return interaction.editReply({ content: 'Voce nao e membro de nenhum time nesta partida.', embeds: [], components: [] });
+    const timesPartida = await Time.find({ _id: { $in: [partida.timeA, partida.timeB] } });
+    const meuTime = timesPartida.find((time) => (time.jogadores || []).some((j) => String(j.userId) === String(interaction.user.id)));
+    if (!meuTime) {
+      return interaction.editReply({
+        content: ehOrganizador
+          ? 'Organizador confirma por lado no painel (torre de controle → Check-in manual), sem assumir time A.'
+          : 'Você não é membro de nenhum time nesta partida.',
+        embeds: [], components: []
+      });
     }
-    const timeId = meuTime ? meuTime._id : (ehOrganizador ? partida.timeA : null);
-    await registrarCheckIn(partidaId, timeId, interaction.user.id, ehOrganizador);
+    const campeonato = await Campeonato.findById(partida.campeonatoId).lean();
+    const jogadoresPorTime = Number(campeonato?.maxJogadoresPorTime) || 1;
+    if (jogadoresPorTime > 1 && String(meuTime.capitaoId) !== String(interaction.user.id)) {
+      return interaction.editReply({ content: 'Em 2x2+, só o capitão confirma o check-in pelo time inteiro.', embeds: [], components: [] });
+    }
+    await registrarCheckIn(partidaId, meuTime._id, interaction.user.id, false, { modo: 'CAPITAO' });
     const partidaAtualizada = await Partida.findById(partidaId);
     const timeA = await Time.findById(partidaAtualizada.timeA);
     const timeB = await Time.findById(partidaAtualizada.timeB);
@@ -3198,9 +3352,24 @@ async function onConfirmarWO(interaction) {
       timeVencedorId = partida?.timeA || null;
     }
     if (!timeVencedorId) {
-      return interaction.update({ content: 'Não foi possível determinar o time vencedor.', components: [] });
+      return interaction.update({ content: ehOrganizador
+        ? 'Organizador decide o lado no painel (torre de controle → Revisar W.O.), sem assumir time A.'
+        : 'Não foi possível determinar o time vencedor.', components: [] });
     }
-    await registrarWO({ partidaId, timeVencedorId, motivo: 'Adversário não compareceu', declaranteId: interaction.user.id, juiz: ehOrganizador });
+    const partidaWO = await Partida.findById(partidaId).lean();
+    const [campWO, timeAWO, timeBWO] = await Promise.all([
+      Campeonato.findById(partidaWO.campeonatoId).lean(),
+      Time.findById(partidaWO.timeA).lean(),
+      Time.findById(partidaWO.timeB).lean()
+    ]);
+    const decisaoWO = decidirCheckInVencido({ campeonato: campWO, partida: partidaWO, timeA: timeAWO, timeB: timeBWO });
+    if (decisaoWO.acao === 'aguardando') {
+      return interaction.update({ content: 'A janela de check-in ainda está aberta; W.O. só após a tolerância.', components: [] });
+    }
+    if (decisaoWO.acao !== 'wo_automatico' && !ehOrganizador) {
+      return interaction.update({ content: `Este caso vai para revisão do organizador: ${decisaoWO.motivo}`, components: [] });
+    }
+    await registrarWO({ partidaId, timeVencedorId, motivo: decisaoWO.motivo || 'Adversário não compareceu', declaranteId: interaction.user.id, juiz: ehOrganizador });
     wosPendentes.delete(chave);
     return interaction.update({ content: '✅ W.O. registrado para o seu time.', components: [] });
   } catch (error) {
@@ -4786,6 +4955,7 @@ function register(registry) {
   registry.button('btn_camp_ver_classificacao', onBotaoVerClassificacao);
   registry.button('btn_camp_ver_bracket', onBotaoVerBracket);
   registry.button(/^btn_camp_ver_bracket_[a-f0-9]{24}$/, onBotaoVerBracket);
+  registry.button(/^btn_camp_torre_[a-z_]+_[a-f0-9]{24}$/, onBotaoTorre);
   registry.button('btn_camp_broadcast', onBotaoBroadcast);
   registry.modal('modal_camp_broadcast', onSubmitBroadcast);
   registry.button(/^btn_camp_finalizar_[a-f0-9]{24}$/, onBotaoFinalizar);

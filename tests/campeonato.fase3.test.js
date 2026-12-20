@@ -98,22 +98,24 @@ test('painel consolidado lista times, check-ins e placares com ações administr
     }];
 
     const painel = buildPainelOrganizadorCampeonato({ campeonato, times, partidas });
-    assert.equal(painel.embeds.length, 3);
-    assert.match(painel.embeds[0].description, /Time 1/);
-    assert.match(painel.embeds[0].description, /<@player-1>/);
-    assert.match(painel.embeds[1].description, /Final/);
-    assert.match(painel.embeds[1].description, /0 x 0/);
-    assert.match(painel.embeds[1].description, /confirmado/);
-    assert.match(painel.embeds[1].description, /<@player-4>/);
+    assert.equal(painel.embeds.length, 4);
+    assert.match(painel.embeds[1].description, /Time 1/);
+    assert.match(painel.embeds[1].description, /<@player-1>/);
+    assert.match(painel.embeds[2].description, /Final/);
+    assert.match(painel.embeds[2].description, /0 x 0/);
+    assert.match(painel.embeds[2].description, /confirmado/);
+    assert.match(painel.embeds[2].description, /<@player-4>/);
     const customIds = painel.components.flatMap((row) => row.toJSON().components.map((component) => component.custom_id));
     assert.ok(customIds.includes('btn_camp_broadcast'));
     assert.ok(customIds.includes('btn_camp_gerar_bracket_campeonato-id'));
     assert.ok(customIds.includes('btn_camp_editar_config_campeonato-id'));
-    assert.match(painel.embeds[2].description, /INSCRIÇÕES ABERTAS • 2\/8 times/);
+    assert.match(painel.embeds[3].description, /INSCRIÇÕES ABERTAS • 2\/8 times/);
     assert.ok(painel.components.length <= 5);
+    assert.match(painel.embeds[0].title, /Torre de controle/);
     assert.deepEqual(painel.components[0].toJSON().components.map((componente) => componente.label), [
       '📊 Classificação',
-      '👥 Gerenciar Times'
+      '👥 Gerenciar Times',
+      '📣 Broadcast'
     ]);
   });
 });
@@ -242,7 +244,7 @@ test('painel de rank arquivado não oferece ações administrativas', () => {
         arquivado: true
       }
     });
-    assert.match(painel.embeds[2].title, /Rank arquivado/);
+    assert.match(painel.embeds[3].title, /Rank arquivado/);
     assert.equal(painel.components.length, 0);
   });
 });
@@ -600,7 +602,7 @@ test('publicarPaineisCampeonato publica os painéis e registra suas mensagens', 
     assert.ok(canais.get('inscricoes-id').mensagens[0].components[0].components
       .some((component) => component.data.custom_id.startsWith('btn_camp_inscrever')));
     assert.equal(canais.get('organizador-id').mensagens.length, 1);
-    assert.equal(canais.get('organizador-id').mensagens[0].embeds.length, 3);
+    assert.equal(canais.get('organizador-id').mensagens[0].embeds.length, 4);
     assert.ok(canais.get('organizador-id').mensagens[0].components
       .some((row) => row.components.some((component) => component.data.custom_id === 'btn_camp_broadcast')));
     assert.equal(canais.get('avisos-id').mensagens.length, 1);
@@ -695,8 +697,8 @@ test('atualizarPainelOrganizadorCampeonato edita a mensagem persistida', async (
     try {
       const atualizado = await interactions.atualizarPainelOrganizadorCampeonato('campeonato-id');
       assert.equal(atualizado, true);
-      assert.match(mensagem.payload.embeds[0].description, /Time atualizado/);
-      assert.equal(mensagem.payload.embeds.length, 3);
+      assert.match(mensagem.payload.embeds[1].description, /Time atualizado/);
+      assert.equal(mensagem.payload.embeds.length, 4);
     } finally {
       interactions.setCampeonatoClient(null);
       Campeonato.findById = originais.campeonatoFindById;

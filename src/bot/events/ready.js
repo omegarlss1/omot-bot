@@ -1,5 +1,6 @@
 const { syncGuildGames } = require('../../features/games/catalog');
 const { agendarBackup } = require('../../features/backup/backup');
+const { agendarMonitorCheckIn } = require('../../features/campeonato/services/checkinMonitor');
 
 module.exports = {
   name: 'clientReady',
@@ -8,6 +9,7 @@ module.exports = {
     console.log(`🤖 Ômot online como ${client.user.tag}!`);
 
     agendarBackup(client);
+    agendarMonitorCheckIn(client);
 
     await client.stores.gatilhos.load();
     await client.stores.calls.load(client);
