@@ -2,7 +2,8 @@ const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, String
 const config = require('../../config');
 const { embedCriarEvento, embedSelecionarRanks, embedEventoCriado, embedPainelInscricao, embedInscricaoConfirmada, embedResumoCorte, embedMenuFormato, embedPainelPartida, embedPlacarEnviado, embedDisputaOrganizador, embedClassificacao, embedCampeaoDefinido, embedPainelAdmin, embedCancelamentoConfirmado, embedReaberturaConfirmada, embedTimeDesclassificado, embedPlacarAjustado, toActionRows, montarComponentes } = require('./embeds');
 const { criarEvento, EventoError } = require('./service');
-const { gerarDescricaoEvento } = require('./services/duracao');
+const { gerarDescricaoEvento, estimarDuracao, textoEstimativa, formatarDuracao } = require('./services/duracao');
+const { rotuloFasesFinais, normalizarFasesFinais } = require('./services/agendamento');
 const { inscreverCapitao, inscreverTimeCompleto, inscreverJogadorManual, fecharInscricoes, executarCorte, definirFormato, findCampeonatoPorCanalInscricao, findCampeonatoPorCanal, listarInscricoes, InscricaoError } = require('./services/inscricao');
 const { validarInscricao, InscricaoError: ValidacaoInscricaoError } = require('./validators/inscricao');
 const { CorteError } = require('./validators/corte');
@@ -852,6 +853,7 @@ async function onSubmitConfigDados(interaction) {
     descricao,
     etapa: cfgAnterior.etapa || 'geral',
     simultaneo: cfgAnterior.simultaneo ?? true,
+    fasesFinaisSequenciais: cfgAnterior.fasesFinaisSequenciais || 'semi-final',
     modo: cfgAnterior.modo || null,
     ranksSelecionados: cfgAnterior.ranksSelecionados || [],
     baseadoEmInscricoes: cfgAnterior.baseadoEmInscricoes ?? null,
@@ -861,6 +863,66 @@ async function onSubmitConfigDados(interaction) {
   return interaction.reply({
     ...buildConfigPanel(userId),
     flags: 64
+  });
+}
+
+function estimativaConfig(cfg, numTimes) {
+  return estimarDuracao({
+    numTimes,
+    formato: cfg.formato || 'single',
+    modo: cfg.modo || '2v2',
+    simultaneo: cfg.simultaneo !== false,
+    fasesFinaisSequenciais: cfg.fasesFinaisSequenciais,
+    intervaloMin: 20
+  });
+}
+
+function rotuloPartidasConfig(cfg) {
+  return cfg.simultaneo === false
+    ? 'sequenciais (uma por vez, incluindo as fases finais)'
+    : `simultâneas · ${rotuloFasesFinais(cfg.fasesFinaisSequenciais)}`;
+}
+
+// Resumo vivo da Etapa 1/2: sem limite/formato fechados, mostra cenários de
+// referência por rank para o organizador enxergar o custo da escolha antes
+// de confirmar (trava séria de duração, 20/12/2026).
+function linhaDuracaoEtapaUm(cfg) {
+  const cenarios = [8, 16, 32].map((numTimes) => estimativaConfig(cfg, numTimes));
+  const partes = cenarios.map((est) => `${est.numTimes} times ~${formatarDuracao(est.duracaoMin)}`);
+  let linha = `⏳ Duração estimada por rank (${cfg.formato ? 'formato escolhido' : 'eliminatória simples'}, intervalo de 20min entre rodadas): ${partes.join(' · ')}`;
+  if (cenarios.some((est) => est.nivel === 'trava')) {
+    linha += '\n🔴 Nesse ritmo passa do máximo de 4h — simultâneas ou limite de times encurtam muito.';
+  } else if (cenarios.some((est) => est.nivel === 'aviso')) {
+    linha += '\n🟡 Nesse ritmo passa do padrão de 3h com muitos times.';
+  }
+  if (cfg.baseadoEmInscricoes === true) {
+    linha += '\nTimes ilimitados: ao fechar as inscrições, o Ômot confere a duração real e pede confirmação se passar de 4h.';
+  } else if (cfg.baseadoEmInscricoes === false) {
+    linha += '\nA estimativa exata do limite escolhido aparece na Etapa 2/2.';
+  }
+  return linha;
+}
+
+function chaveConfirmacaoDuracao(cfg) {
+  return JSON.stringify([cfg.modo, cfg.formato, cfg.limiteInscricoes, cfg.simultaneo !== false, normalizarFasesFinais(cfg.fasesFinaisSequenciais)]);
+}
+
+async function estimativaCampeonato(campeonato, numTimes) {
+  let { simultaneo, fasesFinaisSequenciais } = campeonato;
+  if (simultaneo === undefined && campeonato.eventoId) {
+    const evento = await Evento.findById(campeonato.eventoId).lean().catch(() => null);
+    if (evento) {
+      simultaneo = evento.simultaneo;
+      fasesFinaisSequenciais = fasesFinaisSequenciais ?? evento.fasesFinaisSequenciais;
+    }
+  }
+  return estimarDuracao({
+    numTimes,
+    formato: campeonato.modalidade || campeonato.formato || 'single',
+    modo: campeonato.modo || '2v2',
+    simultaneo: simultaneo !== false,
+    fasesFinaisSequenciais,
+    intervaloMin: campeonato.intervaloPartidasMin || 20
   });
 }
 
@@ -891,9 +953,17 @@ function buildConfigPanel(userId, configOverride) {
             ? `👥 ${cfg.limiteInscricoes ? `${cfg.limiteInscricoes} times` : 'Defina o limite'}`
             : '👥 Inscrições ilimitadas',
           `🝆 ${cfg.formato ? (obterFormatosDisponiveis(cfg).find((formato) => formato.value === cfg.formato)?.label || cfg.formato) : 'Escolha o formato'}`,
-          modoPermiteTipoDupla(cfg.modo) ? `🤝 ${cfg.tipoDupla || 'Escolha o tipo de equipe'}` : null
+          modoPermiteTipoDupla(cfg.modo) ? `🤝 ${cfg.tipoDupla || 'Escolha o tipo de equipe'}` : null,
+          `⏱️ Partidas ${rotuloPartidasConfig(cfg)}`
         ].filter(Boolean).join('\n'),
         inline: true
+      },
+      {
+        name: '⏳ Duração estimada',
+        value: cfg.limiteInscricoes && cfg.formato
+          ? textoEstimativa(estimativaConfig(cfg, cfg.limiteInscricoes))
+          : 'Defina o limite de times e o formato para ver a estimativa (padrão até 3h; acima de 4h pede confirmação).',
+        inline: false
       }
     ]
     : [];
@@ -906,7 +976,8 @@ function buildConfigPanel(userId, configOverride) {
     `Inscrições abertas até: ${dataLimite}\n\n` +
     `⚔️ Modo: ${cfg.modo ? getModoLabel(cfg.modo) : 'escolha abaixo'}\n` +
     `🏅 Ranks: ${nomeRanks.length ? nomeRanks.join(', ') : 'escolha abaixo (pode vários)'}\n` +
-    `⏱️ Partidas: ${cfg.simultaneo === false ? 'sequenciais (uma por vez)' : 'simultâneas (várias ao mesmo tempo)'}\n` +
+    `⏱️ Partidas: ${rotuloPartidasConfig(cfg)}\n` +
+    `${linhaDuracaoEtapaUm(cfg)}\n` +
     `👥 Times: ${cfg.baseadoEmInscricoes === true ? 'ilimitados' : cfg.baseadoEmInscricoes === false ? 'com limite (número na próxima etapa)' : 'escolha abaixo'}\n\n` +
     (faltandoEtapaUm.length ? `Falta escolher: ${faltandoEtapaUm.join(', ')}.` : 'Tudo escolhido — pode continuar.');
   const embed = {
@@ -956,14 +1027,17 @@ function buildConfigPanel(userId, configOverride) {
         emoji: rank.emoji,
         default: cfg.ranksSelecionados?.includes(rank.key) || false
       })));
+    const fasesFinais = normalizarFasesFinais(cfg.fasesFinaisSequenciais);
     const selectSimultaneo = new StringSelectMenuBuilder()
       .setCustomId('simultaneidade')
-      .setPlaceholder('❱️ Partidas simultâneas ou sequenciais?')
+      .setPlaceholder('⏱️ Como as partidas acontecem?')
       .setMinValues(1)
       .setMaxValues(1)
       .addOptions([
-        { label: 'Partidas simultâneas', value: 'simultaneas', description: 'Várias partidas ao mesmo tempo', default: cfg.simultaneo === true },
-        { label: 'Partidas sequenciais', value: 'sequenciais', description: 'Uma partida por vez', default: cfg.simultaneo === false }
+        { label: 'Simultâneas + semifinal/final sequenciais', value: 'simultaneas-semi-final', description: 'Padrão: rápido no início, uma por vez no fim para gravar', default: cfg.simultaneo !== false && fasesFinais === 'semi-final' },
+        { label: 'Simultâneas + só a final sequencial', value: 'simultaneas-final', description: 'Semifinais ao mesmo tempo; final isolada', default: cfg.simultaneo !== false && fasesFinais === 'final' },
+        { label: 'Simultâneas sempre', value: 'simultaneas-nenhuma', description: 'O mais curto: fases finais também ao mesmo tempo', default: cfg.simultaneo !== false && fasesFinais === 'nenhuma' },
+        { label: 'Sequenciais (tudo uma por vez)', value: 'sequenciais', description: 'Para gravar/transmitir tudo; dura muito mais', default: cfg.simultaneo === false }
       ]);
     const selectEntrada = new StringSelectMenuBuilder()
       .setCustomId('modo_entrada')
@@ -2554,6 +2628,28 @@ async function onBotaoFecharInscricoes(interaction) {
     return safeReply(interaction, { content: `❌ Campeonato não encontrado.`, flags: 64 });
   }
   
+  // Trava séria de duração ao fechar (principalmente inscrições ilimitadas,
+  // em que o nº de times só é conhecido agora): acima de 4h, confirmação
+  // explícita do organizador antes de fechar.
+  let avisoDuracao = '';
+  if (campeonato.status !== 'INSCRICOES_FECHADAS') {
+    const totalTimes = await Time.countDocuments({ campeonatoId });
+    const estimativa = await estimativaCampeonato(campeonato, totalTimes);
+    if (estimativa.valido && estimativa.nivel === 'trava') {
+      return safeReply(interaction, {
+        content: `🔴 **${campeonato.nome}** com ${totalTimes} time(s) passa do máximo de 4h.\n\n${textoEstimativa(estimativa)}\n\nFechar as inscrições assim mesmo? Você ainda pode reabrir, cortar times ou trocar o formato depois.`,
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`btn_confirmar_fechar_inscricoes_${campeonatoId}`).setLabel('Confirmar e fechar mesmo assim').setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId(`btn_cancelar_fechar_inscricoes_${campeonatoId}`).setLabel('Não fechar agora').setStyle(ButtonStyle.Secondary)
+        )],
+        flags: 64
+      });
+    }
+    if (estimativa.valido && estimativa.nivel === 'aviso') {
+      avisoDuracao = `\n${textoEstimativa(estimativa)}`;
+    }
+  }
+
   let novoStatus;
   try {
     if (campeonato.status === 'INSCRICOES_FECHADAS') {
@@ -2575,9 +2671,37 @@ async function onBotaoFecharInscricoes(interaction) {
   const inscricoes = await listarInscricoes(campeonatoId);
   
   const label = novoStatus === 'INSCRICOES_FECHADAS' ? 'encerradas' : 'reabertas';
-  return safeReply(interaction, { 
-    content: `Inscrições ${label}. ${inscricoes.length} time(s) inscrito(s).`, 
-    flags: 64 
+  return safeReply(interaction, {
+    content: `Inscrições ${label}. ${inscricoes.length} time(s) inscrito(s).${avisoDuracao}`,
+    flags: 64
+  });
+}
+
+async function onConfirmarFecharInscricoes(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return safeReply(interaction, { content: 'Apenas @OrganizadorCamps pode fechar inscricoes.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.match(/^btn_confirmar_fechar_inscricoes_([a-f0-9]{24})$/)?.[1];
+  if (!campeonatoId) return safeReply(interaction, { content: 'ID do campeonato inválido.', flags: 64 });
+  try {
+    await fecharInscricoes(campeonatoId);
+  } catch (error) {
+    if (error instanceof InscricaoError) return safeReply(interaction, { content: error.message, flags: 64 });
+    console.error('[campeonato.inscricoes] falha ao confirmar fechamento:', error);
+    return safeReply(interaction, { content: 'Não foi possível fechar as inscrições.', flags: 64 });
+  }
+  solicitarAtualizacaoPainelOrganizador(campeonatoId);
+  const inscricoes = await listarInscricoes(campeonatoId);
+  return interaction.update({
+    content: `🔒 Inscrições encerradas com confirmação de duração acima de 4h. ${inscricoes.length} time(s) inscrito(s).`,
+    components: []
+  });
+}
+
+async function onCancelarFecharInscricoes(interaction) {
+  return interaction.update({
+    content: 'Fechamento cancelado — as inscrições continuam abertas. Ajuste formato, corte times ou divida em dois dias antes de fechar.',
+    components: []
   });
 }
 
@@ -3198,35 +3322,24 @@ async function onDefinirFormato(interaction) {
   const times = await Time.find({ campeonatoId }).lean();
   const numTimes = times.length;
   
-  // Build preview for each format
-  const { calcularFasesSimultaneo, calcularFasesEscalonado } = require('./services/duracao');
   const modo = campeonato.modo || '3v3';
   const intervalo = campeonato.intervaloPartidasMin || 20;
-  
+
   const formatos = [
-    { value: 'single', label: 'Eliminatória Simples', emoji: '🝝' },
-    { value: 'double', label: 'Eliminatória Dupla', emoji: '🔝' },
+    { value: 'single', label: 'Eliminatória Simples', emoji: '🏆' },
+    { value: 'double', label: 'Eliminatória Dupla', emoji: '🔁' },
     { value: 'grupos-mata-mata', label: 'Grupos + Mata-mata', emoji: '👥' },
     { value: 'round-robin', label: 'Round Robin (Todos vs Todos)', emoji: '🔄' }
   ];
-  
-  const previewLines = formatos.map(f => {
-    let desc = '';
-    if (f.value === 'round-robin') {
-      const partidas = numTimes * (numTimes - 1) / 2;
-      const duracaoMin = Math.ceil(partidas * intervalo / 60 * 60); // rough estimate
-      desc = `${partidas} partidas • ~${Math.ceil(partidas * intervalo / 60)}h (MD3 fixo)`;
-    } else {
-      // Elimination formats: MD3 normal, MD5 final/3rd
-      const eliminatorias = Math.ceil(Math.log2(numTimes));
-      const partidas = numTimes - 1;
-      const md5Count = 2; // final + 3rd place
-      const md3Count = Math.max(0, eliminatorias - 1);
-      const totalJogos = md3Count * 3 + md5Count * 5;
-      desc = `${partidas} partidas • ~${Math.ceil(totalJogos * intervalo / 60)}h (MD3 rodadas, MD5 final/3º)`;
-    }
-    return `${f.emoji} **${f.label}**: ${desc}`;
-  });
+
+  const previewLines = [];
+  for (const f of formatos) {
+    const estimativa = await estimativaCampeonato({ ...campeonato, modalidade: f.value }, numTimes);
+    const desc = estimativa.valido
+      ? `${estimativa.totalPartidas} partidas • ~${formatarDuracao(estimativa.duracaoMin)}${estimativa.nivel === 'trava' ? ' 🔴 acima de 4h' : estimativa.nivel === 'aviso' ? ' 🟡 acima de 3h' : ''}`
+      : `exige no mínimo ${estimativa.minimoTimes} times`;
+    previewLines.push(`${f.emoji} **${f.label}**: ${desc}`);
+  }
   
   const select = new StringSelectMenuBuilder()
     .setCustomId('select_definir_formato_' + campeonatoId)
@@ -3241,7 +3354,7 @@ async function onDefinirFormato(interaction) {
     title: '📋 Definir Formato do Campeonato',
     description: `**${campeonato.nome}** — ${numTimes} time(s) • Modo: ${modo} • Intervalo: ${intervalo}min\n\n**Preview de duração:**\n${previewLines.join('\n')}`,
     color: 0xFF6B00,
-    footer: { text: 'MD3 nas rodadas normais • MD5 na Final e 3º lugar (exceto Round Robin)' }
+    footer: { text: 'Estimativa com intervalo entre rodadas e margem de 15min • padrão até 3h, máximo 4h com confirmação' }
   };
   
   return interaction.update({
@@ -4521,7 +4634,15 @@ async function onSelectConfigSimultaneo(interaction) {
   const userId = interaction.user.id;
   const cfg = configPainel.get(`camp:config:${userId}`);
   if (!cfg) return interaction.reply({ content: 'Sessão expirada.', flags: 64 });
-  cfg.simultaneo = ['true', 'simultaneas'].includes(interaction.values[0]);
+  const escolha = interaction.values[0];
+  if (escolha === 'sequenciais' || escolha === 'false') {
+    cfg.simultaneo = false;
+  } else {
+    cfg.simultaneo = true;
+    cfg.fasesFinaisSequenciais = escolha === 'simultaneas-final' ? 'final'
+      : escolha === 'simultaneas-nenhuma' ? 'nenhuma'
+      : 'semi-final';
+  }
   configPainel.set(`camp:config:${userId}`, cfg);
   return atualizarPainelConfig(interaction, userId, 'onSelectConfigSimultaneo');
 }
@@ -4849,7 +4970,24 @@ async function onConfigCriar(interaction) {
     return interaction.update({ content: 'Configuração incompleta.', embeds: [], components: [] });
   }
 
-  // Create the campeonato using existing service
+  // Trava séria de duração: acima de 4h só cria com confirmação explícita.
+  if (cfg.baseadoEmInscricoes === false && cfg.limiteInscricoes && cfg.formato) {
+    const estimativa = estimativaConfig(cfg, cfg.limiteInscricoes);
+    if (estimativa.nivel === 'trava' && cfg.confirmacaoDuracao !== chaveConfirmacaoDuracao(cfg)) {
+      return interaction.update({
+        embeds: [{
+          title: '🔴 Campeonato acima de 4h — confirma?',
+          description: `**${cfg.nome}**\n\n${textoEstimativa(estimativa)}\n\nCriar assim mesmo, ou voltar e ajustar formato/limite?`,
+          color: 0xFF0000
+        }],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('btn_config_criar_confirmado').setLabel('Confirmar e criar mesmo assim').setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId('btn_config_revisar_duracao').setLabel('Voltar e ajustar').setStyle(ButtonStyle.Secondary)
+        )]
+      });
+    }
+  }
+
   await interaction.deferUpdate();
   
   try {
@@ -4871,6 +5009,7 @@ async function onConfigCriar(interaction) {
       duracaoMin: cfg.duracaoMin || 180,
       horarioInicio: cfg.horarioInicio,
       simultaneo: cfg.simultaneo !== false,
+      fasesFinaisSequenciais: normalizarFasesFinais(cfg.fasesFinaisSequenciais),
       temTerceiroLugar: true,
       intervaloPartidasMin: 20
     });
@@ -4904,6 +5043,24 @@ async function onConfigCriar(interaction) {
       content: `Erro ao criar campeonato: ${e.message}\nSua configuração foi mantida; revise os dados e tente novamente ou cancele.`
     });
   }
+}
+
+async function onConfigCriarConfirmado(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
+  }
+  const cfg = configPainel.get(`camp:config:${interaction.user.id}`);
+  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  cfg.confirmacaoDuracao = chaveConfirmacaoDuracao(cfg);
+  configPainel.set(`camp:config:${interaction.user.id}`, cfg);
+  return onConfigCriar(interaction);
+}
+
+async function onConfigRevisarDuracao(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
+  }
+  return atualizarPainelConfig(interaction, interaction.user.id, 'onConfigRevisarDuracao');
 }
 
 async function onConfigCancelar(interaction) {
@@ -5046,6 +5203,8 @@ function register(registry) {
   registry.button('btn_config_formato', onConfigFormato);
   registry.select('select_config_formato', onSelectConfigFormato);
   registry.button('btn_config_criar', onConfigCriar);
+  registry.button('btn_config_criar_confirmado', onConfigCriarConfirmado);
+  registry.button('btn_config_revisar_duracao', onConfigRevisarDuracao);
   registry.button('continuar_etapa1', onConfigContinuar);
   registry.button('btn_config_continuar', onConfigContinuar);
   registry.button('btn_config_voltar', onConfigVoltar);
@@ -5099,6 +5258,8 @@ function register(registry) {
   // FLUXO 3 - Gestão (new patterns)
   registry.button(/^btn_encerrar_inscricoes_[a-f0-9]{24}$/, onBotaoFecharInscricoes);
   registry.button(/^btn_camp_fechar_inscricoes_[a-f0-9]{24}$/, onBotaoFecharInscricoes); // legacy
+  registry.button(/^btn_confirmar_fechar_inscricoes_[a-f0-9]{24}$/, onConfirmarFecharInscricoes);
+  registry.button(/^btn_cancelar_fechar_inscricoes_[a-f0-9]{24}$/, onCancelarFecharInscricoes);
   registry.button(/^btn_gerenciar_participantes_[a-f0-9]{24}$/, onGerenciarTimes);
   registry.button(/^btn_camp_gerenciar_times_[a-f0-9]{24}$/, onGerenciarTimes); // legacy
   registry.button(/^btn_camp_editar_config_[a-f0-9]{24}$/, onAbrirEdicaoCampeonato);

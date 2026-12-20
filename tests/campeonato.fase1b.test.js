@@ -240,7 +240,7 @@ test('handlers do módulo campeonato registrados', async (t) => {
       const interactions = require('../src/features/campeonato/interactions');
       const r = new InteractionRegistry();
       interactions.register(r);
-      assert.equal(r.buttons.length, 88);
+      assert.equal(r.buttons.length, 92);
       assert.equal(r.selects.length, 28);
       assert.equal(r.modals.length, 21);
     });

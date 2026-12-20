@@ -507,7 +507,7 @@ test('handlers da Fase 2 registrados', async (t) => {
       const interactions = require('../src/features/campeonato/interactions');
       const r = new InteractionRegistry();
       interactions.register(r);
-      assert.equal(r.buttons.length, 88);
+      assert.equal(r.buttons.length, 92);
       assert.equal(r.selects.length, 28);
       assert.equal(r.modals.length, 21);
       assert.ok(r.buttons.some(({ pattern }) => pattern === 'btn_config_simultaneo'));

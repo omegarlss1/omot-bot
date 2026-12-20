@@ -279,7 +279,7 @@ test('painel de criação empilha escolhas gerais e mostra opções condicionais
     ]);
     assert.equal(painelGeral.embeds[0].title, '⚙️ Configurar Campeonato — Etapa 1/2');
     assert.equal(painelGeral.embeds[0].description,
-      '**Copa Ômega** • 01/12/2026 às 19:00\nInscrições abertas até: 30/11/2026, 00:00\n\n⚔️ Modo: escolha abaixo\n🏅 Ranks: 🥇 Ouro\n⏱️ Partidas: simultâneas (várias ao mesmo tempo)\n👥 Times: escolha abaixo\n\nFalta escolher: modo de jogo, limite de times.');
+      '**Copa Ômega** • 01/12/2026 às 19:00\nInscrições abertas até: 30/11/2026, 00:00\n\n⚔️ Modo: escolha abaixo\n🏅 Ranks: 🥇 Ouro\n⏱️ Partidas: simultâneas · semifinal e final sequenciais\n⏳ Duração estimada por rank (eliminatória simples, intervalo de 20min entre rodadas): 8 times ~1h35 · 16 times ~1h55 · 32 times ~2h15\n👥 Times: escolha abaixo\n\nFalta escolher: modo de jogo, limite de times.');
     assert.equal('fields' in painelGeral.embeds[0], false);
     const [menuModo, menuRanks, menuSimultaneidade, menuEntrada] = linhasGerais.slice(0, 4).map((linha) => linha[0]);
     assert.deepEqual(
