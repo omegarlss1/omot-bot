@@ -108,15 +108,14 @@ test('slash /painel-campeonato', async (t) => {
 });
 
 test('slash /painel-hub', async (t) => {
-  await t.test('data.toJSON() tem name, description, default_member_permissions e opcao silencioso', () => {
+  await t.test('data.toJSON() tem name, description e default_member_permissions', () => {
     comEnv({}, () => {
       const cmd = require('../src/bot/commands/painel-hub');
       const json = cmd.data.toJSON();
       assert.equal(json.name, 'painel-hub');
       assert.match(json.description, /hub/);
       assert.equal(json.default_member_permissions, String(1n << 3n));
-      assert.equal(json.options.length, 1);
-      assert.equal(json.options[0].name, 'silencioso');
+      assert.equal((json.options || []).length, 0);
     });
   });
 

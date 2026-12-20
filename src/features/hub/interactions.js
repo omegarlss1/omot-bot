@@ -1,6 +1,7 @@
 const { ActionRowBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { obterMensagemFuncionalidade } = require('./mensagem');
 const PainelPrincipal = require('../../db/models/painelPrincipal');
+const { registerHub } = require('./painelHub');
 
 let avaliacaoModule = null;
 function getAvaliacaoModule() {
@@ -85,6 +86,7 @@ function register(registry) {
   registry.button('hub_btn_ver_outros_perfis', onBtnVerOutrosPerfis);
   registry.button('hub_btn_editar_ficha', onBtnEditarFicha);
   registry.button('hub_voltar_principal', onVoltarPainelPrincipal);
+  registerHub(registry);
 }
 
 module.exports = { register, buildPainelPrincipal, buildPlaceholderFuncionalidade, obterMensagemFuncionalidade };
