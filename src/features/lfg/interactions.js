@@ -12,6 +12,7 @@ const config = require('../../config');
 const PerfilMembro = require('../../db/models/perfilMembro');
 const { getGames, getGame } = require('../games/catalog');
 const { CooldownStore } = require('./cooldown');
+const { avaliarConquistas, incrementarContador, ultimoContadorEm } = require('../conquistas/motor');
 
 const cooldown = new CooldownStore(config.lfg.cooldownMs);
 const chamadasEmAtualizacao = new Map();
@@ -35,7 +36,15 @@ function agendarLimpeza(message) {
 }
 
 async function onAbrirModalJogar(interaction) {
-  const restante = cooldown.restanteMinutos(interaction.user.id);
+  let restante = cooldown.restanteMinutos(interaction.user.id);
+  if (restante <= 0) {
+    // Cooldown persistente: sobrevive a restart/deploy do bot.
+    const ultimo = await ultimoContadorEm(interaction.guildId, interaction.user.id, 'lfg_chamada');
+    if (ultimo) {
+      const faltamMs = ultimo.getTime() + config.lfg.cooldownMs - Date.now();
+      if (faltamMs > 0) restante = Math.ceil(faltamMs / 1000 / 60);
+    }
+  }
   if (restante > 0) {
     return interaction.reply({ content: `❌ Vc precisa esperar **${restante} min** pra chamar de novo.`, flags: 64 });
   }
@@ -161,6 +170,8 @@ async function onModalChamarTime(interaction) {
   });
 
   cooldown.marcar(interaction.user.id);
+  const totalChamadas = await incrementarContador(interaction.guildId, interaction.user.id, 'lfg_chamada');
+  await avaliarConquistas(interaction.guildId, interaction.user.id, { tipo: 'lfg_chamada', total: totalChamadas });
   return interaction.editReply({ content: `✅ Chamada de time postada no canal ${canalProcura}!` });
 }
 
@@ -222,6 +233,10 @@ async function onEntrarTime(interaction) {
 
     embedNovo.setDescription(descricao);
     await interaction.update({ embeds: [embedNovo], components: [componentes] });
+    if (interaction.user.id !== criadorId) {
+      const totalAtendidos = await incrementarContador(interaction.guildId, interaction.user.id, 'lfg_atendido');
+      await avaliarConquistas(interaction.guildId, interaction.user.id, { tipo: 'lfg_atendido', total: totalAtendidos });
+    }
 
     const criador = await interaction.guild.members.fetch(criadorId).catch(() => null);
     if (criador) {

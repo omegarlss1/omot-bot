@@ -123,6 +123,7 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
   const abaFichaStyle = abaAtiva === 'ficha' ? ButtonStyle.Primary : ButtonStyle.Secondary;
   const abaAvalStyle = abaAtiva === 'avaliacao' ? ButtonStyle.Primary : ButtonStyle.Secondary;
   const abaStatStyle = abaAtiva === 'stats' ? ButtonStyle.Primary : ButtonStyle.Secondary;
+  const abaMuralStyle = abaAtiva === 'mural' ? ButtonStyle.Primary : ButtonStyle.Secondary;
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -137,6 +138,10 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
       .setCustomId(`btn_aba_perfil_stats_${targetId}`)
       .setLabel('🏆 Stats & Medalhas')
       .setStyle(abaStatStyle),
+    new ButtonBuilder()
+      .setCustomId(`btn_aba_perfil_mural_${targetId}`)
+      .setLabel('🏛️ Mural')
+      .setStyle(abaMuralStyle),
     new ButtonBuilder()
       .setCustomId('hub_voltar_principal')
       .setLabel('← Voltar')

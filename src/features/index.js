@@ -5,6 +5,7 @@ const lfg = require('./lfg/interactions');
 const avaliacao = require('./avaliacao/interactions');
 const hub = require('./hub/interactions');
 const campeonato = require('./campeonato/interactions');
+const conquistas = require('./conquistas/interactions');
 
 function createFeatureRegistry() {
   const registry = new InteractionRegistry();
@@ -14,6 +15,7 @@ function createFeatureRegistry() {
   avaliacao.register(registry);
   hub.register(registry);
   campeonato.register(registry);
+  conquistas.register(registry);
   return registry;
 }
 

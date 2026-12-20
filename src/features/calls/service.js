@@ -1,6 +1,7 @@
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { gerarNomeCall } = require('./naming');
 const { montarPainelCall } = require('./panel');
+const { avaliarConquistas, incrementarContador } = require('../conquistas/motor');
 
 const PERMISSOES_LIDER = {
   [PermissionFlagsBits.ManageChannels]: true,
@@ -40,6 +41,8 @@ async function criarCallTemporaria(newState, client) {
       jogo: tipo === 'sideswipe' ? 'RL SideSwipe' : null
     });
 
+    const totalCalls = await incrementarContador(guild.id, member.id, 'call_criada');
+    await avaliarConquistas(guild.id, member.id, { tipo: 'call_criada', total: totalCalls });
     await member.voice.setChannel(newChannel);
     const panelMessage = await newChannel.send(montarPainelCall(member));
     await client.stores.calls.setPanelMessageId(newChannel.id, panelMessage.id);

@@ -15,6 +15,7 @@ const { getGames } = require('../games/catalog');
 const { MAPA_INDICADORES, calcularCategorias } = require('../../data/mapa_indicadores');
 const { getTitulosDoJogador, getPaginaTitulos, formatarTitulosParaTexto, extrairIconeTitulo } = require('../../data/titulos');
 const { responderEfemero } = require('../hub/efemero');
+const { avaliarConquistas } = require('../conquistas/motor');
 
 const {
   CATEGORIAS_META,
@@ -315,8 +316,13 @@ async function onSalvarConcluirFicha(interaction) {
     regularidade: categoriasCalculadas.regularidade || perfilAtual?.regularidade || 0
   };
 
-  await PerfilMembro.findOneAndUpdate({ guildId: interaction.guildId, userId: interaction.user.id }, { $set: dadosPerfil }, { upsert: true, new: true });
+  const perfilSalvo = await PerfilMembro.findOneAndUpdate({ guildId: interaction.guildId, userId: interaction.user.id }, { $set: dadosPerfil }, { upsert: true, new: true });
   fichaEmAndamento.delete(interaction.user.id);
+  await avaliarConquistas(interaction.guildId, interaction.user.id, {
+    tipo: 'ficha_salva',
+    perfil: perfilSalvo?.toObject ? perfilSalvo.toObject() : dadosPerfil,
+    entrouEm: interaction.member?.joinedAt || null
+  });
 
   const games = await getGames(interaction.guildId);
   const selectCargos = new ActionRowBuilder().addComponents(
