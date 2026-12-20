@@ -1,20 +1,13 @@
 // Rankings por temporada — ano Ômega: 07/01 a 06/01 do ano seguinte.
 //
-// PONTUAÇÃO (proposta documentada, aguardando crivo de Alex — não é
-// regra silenciosa): participação em confronto finalizado = 1 ponto;
-// vitória no confronto = +3; título de campeonato oficial = +10;
-// vice = +5; semifinal (3º/4º) = +2. Só dados reais que o bot já
+// SEM PONTUAÇÃO PONDERADA (decisão de Alex em 20/12/2026: ranking
+// pela soma dos feitos, sem peso inventado). Ordem: quantidade de
+// vitórias em confrontos finalizados; desempate transparente por
+// títulos, depois vices, depois confrontos disputados — tudo número
+// real exibido na linha do membro. Só dados reais que o bot já
 // guarda: partidas finalizadas/W.O., times e posição final.
 // Jogador manual/WhatsApp sem vínculo Discord não entra com ID
 // inventado: entra pelo discordVinculadoId quando vinculado.
-
-const PONTOS = {
-  participacao: 1,
-  vitoria: 3,
-  titulo: 10,
-  vice: 5,
-  semifinal: 2
-};
 
 function temporadaDe(data = new Date()) {
   const d = new Date(data);
@@ -58,7 +51,7 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
     if (!porJogador.has(userId)) {
       porJogador.set(userId, {
         userId, nick: perfis.get(userId) || nick || null,
-        pontos: 0, vitorias: 0, participacoes: 0, titulos: 0
+        vitorias: 0, participacoes: 0, titulos: 0, vices: 0
       });
     }
     return porJogador.get(userId);
@@ -76,11 +69,7 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
         if (!userId) continue;
         const l = linha(userId, jogador.nickSnapshot);
         l.participacoes += 1;
-        l.pontos += PONTOS.participacao;
-        if (venceu) {
-          l.vitorias += 1;
-          l.pontos += PONTOS.vitoria;
-        }
+        if (venceu) l.vitorias += 1;
       }
     }
   }
@@ -90,30 +79,31 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
     const campeonato = campeonatos.get(String(time.campeonatoId));
     if (!campeonato || campeonato.status !== 'FINALIZADO') continue;
     if (!naJanela(campeonato.dataEvento || campeonato.updatedAt || campeonato.criadoEm)) continue;
-    const bonus = time.posicaoFinal === 1 ? PONTOS.titulo
-      : time.posicaoFinal === 2 ? PONTOS.vice
-        : (time.posicaoFinal === 3 || time.posicaoFinal === 4) ? PONTOS.semifinal : 0;
-    if (!bonus) continue;
+    if (time.posicaoFinal !== 1 && time.posicaoFinal !== 2) continue;
     for (const jogador of time.jogadores || []) {
       const userId = idDiscordDoJogador(jogador);
       if (!userId) continue;
       const l = linha(userId, jogador.nickSnapshot);
-      l.pontos += bonus;
       if (time.posicaoFinal === 1) l.titulos += 1;
+      else l.vices += 1;
     }
   }
 
   const ordenado = [...porJogador.values()].sort((a, b) =>
-    b.pontos - a.pontos
-    || b.vitorias - a.vitorias
+    b.vitorias - a.vitorias
     || b.titulos - a.titulos
+    || b.vices - a.vices
     || b.participacoes - a.participacoes
     || String(a.nick || '').localeCompare(String(b.nick || '')));
-  // Posição exata sem teto; empate de pontos/vitórias divide a posição.
+  // Posição exata sem teto; empate em todos os feitos divide a posição.
   let posicao = 0;
   ordenado.forEach((l, i) => {
     const anterior = ordenado[i - 1];
-    if (!anterior || anterior.pontos !== l.pontos || anterior.vitorias !== l.vitorias) {
+    if (!anterior
+      || anterior.vitorias !== l.vitorias
+      || anterior.titulos !== l.titulos
+      || anterior.vices !== l.vices
+      || anterior.participacoes !== l.participacoes) {
       posicao = i + 1;
     }
     l.posicao = posicao;
@@ -137,7 +127,6 @@ function paginaDoJogador(linhas, userId, porPagina = 10) {
 }
 
 module.exports = {
-  PONTOS,
   temporadaDe,
   janelaTemporada,
   rotuloTemporada,

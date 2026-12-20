@@ -18,7 +18,11 @@ async function carregarRanking(guildId, temporada) {
   // Temporada encerrada arquivada vira histórico estável.
   if (temporada < temporadaDe()) {
     const snapshot = await RankingTemporada.findOne({ guildId, temporada }).lean().catch(() => null);
-    if (snapshot?.linhas?.length) return snapshot.linhas;
+    // Snapshot antigo com pontos ponderados (pré-20/12/2026) não vale:
+    // recalcula dos feitos reais e sobrescreve o arquivo abaixo.
+    const snapshotValido = snapshot?.linhas?.length
+      && snapshot.linhas.every((l) => typeof l.vices === 'number' && !('pontos' in l));
+    if (snapshotValido) return snapshot.linhas;
   }
   const [partidas, times, campeonatos, perfis] = await Promise.all([
     Partida.find({ guildId, status: { $in: ['FINALIZADA', 'WO'] } }).lean(),
@@ -53,7 +57,12 @@ function buildRanking(linhas, { temporada, pagina = 0, userId }) {
   const corpo = itens.length
     ? itens.map((l) => {
       const eu = l.userId === String(userId) ? ' ◀ você' : '';
-      return `${medalha(l.posicao)} **${l.posicao}º** ${l.nick || `<@${l.userId}>`} — **${l.pontos} pts** (${l.vitorias}V · ${l.participacoes} confrontos${l.titulos ? ` · ${l.titulos} título(s)` : ''})${eu}`;
+      const feitos = [
+        l.titulos ? `${l.titulos} título(s)` : null,
+        l.vices ? `${l.vices} vice(s)` : null,
+        `${l.participacoes} confronto(s)`
+      ].filter(Boolean).join(' · ');
+      return `${medalha(l.posicao)} **${l.posicao}º** ${l.nick || `<@${l.userId}>`} — **${l.vitorias} vitória(s)** (${feitos})${eu}`;
     }).join('\n')
     : 'Nenhum confronto oficial registrado nesta temporada ainda. O primeiro campeonato abre a tabela! Ω';
   const embed = new EmbedBuilder()
@@ -61,12 +70,12 @@ function buildRanking(linhas, { temporada, pagina = 0, userId }) {
     .setColor(COR_OMEGA)
     .setDescription([
       minha
-        ? `🎯 **Sua posição: ${minha.posicao}º de ${linhas.length}** — ${minha.pontos} pts`
-        : '🎯 Você ainda não pontuou nesta temporada — joga um campeonato oficial pra entrar na tabela.',
+        ? `🎯 **Sua posição: ${minha.posicao}º de ${linhas.length}** — ${minha.vitorias} vitória(s) · ${minha.titulos || 0} título(s) · ${minha.participacoes} confronto(s)`
+        : '🎯 Você ainda não entrou nesta temporada — joga um campeonato oficial pra aparecer na tabela.',
       '',
       corpo
     ].join('\n'))
-    .setFooter({ text: `ÔMEGA • página ${p + 1}/${totalPaginas} • posição exata, sem teto` });
+    .setFooter({ text: `ÔMEGA • página ${p + 1}/${totalPaginas} • ordem: vitórias, desempate títulos → vices → confrontos` });
 
   const atual = temporadaDe();
   const botoes = [

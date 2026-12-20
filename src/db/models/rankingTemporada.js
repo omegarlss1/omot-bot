@@ -2,14 +2,16 @@ const mongoose = require('mongoose');
 
 // Snapshot de ranking por temporada (ano Ômega 07/01–06/01).
 // Temporada aberta é calculada ao vivo dos dados reais; temporada
-// encerrada pode ser arquivada aqui como histórico.
+// encerrada pode ser arquivada aqui como histórico. Só feitos
+// reais (vitórias/títulos/vices/confrontos), sem pontos ponderados
+// — decisão de Alex em 20/12/2026.
 const linhaRankingSchema = new mongoose.Schema({
   userId: { type: String, required: true },
   nick: { type: String, default: null },
-  pontos: { type: Number, default: 0 },
   vitorias: { type: Number, default: 0 },
   participacoes: { type: Number, default: 0 },
   titulos: { type: Number, default: 0 },
+  vices: { type: Number, default: 0 },
   posicao: { type: Number, required: true }
 }, { _id: false });
 

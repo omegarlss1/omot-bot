@@ -96,20 +96,56 @@ function cenarioRanking() {
   return { times, campeonatos, partidas };
 }
 
-test('rankings: pontos de participação/vitória/título, manual sem vínculo fora', () => {
+test('rankings: soma dos feitos sem peso, manual sem vínculo fora', () => {
   const linhas = calcularRanking({ ...cenarioRanking(), temporada: 2026 });
   assert.equal(linhas.length, 2); // manual com telefone não entra
   assert.equal(linhas[0].nick, 'Alxso');
   assert.equal(linhas[0].posicao, 1);
-  assert.equal(linhas[0].pontos, 2 + 3 + 10); // 2 participações + 1 vitória + título
-  assert.equal(linhas[1].pontos, 1 + 5); // participação + vice
+  assert.deepEqual(
+    [linhas[0].vitorias, linhas[0].titulos, linhas[0].vices, linhas[0].participacoes],
+    [1, 1, 0, 2]);
+  assert.deepEqual(
+    [linhas[1].vitorias, linhas[1].titulos, linhas[1].vices, linhas[1].participacoes],
+    [0, 0, 1, 1]);
+  assert.ok(linhas.every((l) => !('pontos' in l)));
   assert.equal(idDiscordDoJogador({ userId: 'manual_5511' }), null);
   assert.equal(idDiscordDoJogador({ userId: 'manual_5511', discordVinculadoId: ID(9) }), ID(9));
 });
 
+test('rankings: ordem por vitórias, desempate títulos -> vices -> confrontos', () => {
+  const jogador = (n, nick) => [{ userId: ID(n), nickSnapshot: nick }];
+  const times = new Map([
+    ['ta', { campeonatoId: 'c1', posicaoFinal: 1, jogadores: jogador(1, 'Ana') }],
+    ['tb', { campeonatoId: 'c1', posicaoFinal: 2, jogadores: jogador(2, 'Bia') }],
+    ['tc', { campeonatoId: 'c1', posicaoFinal: null, jogadores: jogador(3, 'Cris') }],
+    ['td', { campeonatoId: 'c1', posicaoFinal: null, jogadores: jogador(4, 'Duda') }],
+    ['te', { campeonatoId: 'c1', posicaoFinal: null, jogadores: jogador(5, 'Eva') }],
+    ['tf', { campeonatoId: 'c1', posicaoFinal: null, jogadores: jogador(6, 'Fay') }],
+    ['tx', { campeonatoId: 'c1', posicaoFinal: null, jogadores: [{ userId: 'manual_5511', nickSnapshot: 'Manual' }] }]
+  ]);
+  const campeonatos = new Map([['c1', { status: 'FINALIZADO', dataEvento: new Date('2026-06-01T12:00:00Z') }]]);
+  const venceu = (t) => ({
+    status: 'FINALIZADA', timeA: t, timeB: 'tx', vencedorId: t,
+    updatedAt: new Date('2026-06-01T15:00:00Z')
+  });
+  const partidas = [
+    venceu('ta'), venceu('tb'), venceu('tc'), venceu('td'), venceu('te'), venceu('tf'),
+    // Duda disputa um confronto a mais (perde): desempata de Cris/Eva/Fay.
+    { status: 'FINALIZADA', timeA: 'td', timeB: 'tx', vencedorId: 'tx', updatedAt: new Date('2026-06-01T16:00:00Z') },
+    // Eva e Fay vencem de novo: 2 vitórias mandam na frente de todo mundo.
+    venceu('te'), venceu('tf')
+  ];
+  const linhas = calcularRanking({ partidas, times, campeonatos, temporada: 2026 });
+  assert.deepEqual(linhas.map((l) => l.nick), ['Eva', 'Fay', 'Ana', 'Bia', 'Duda', 'Cris']);
+  // Eva e Fay têm os mesmos feitos: dividem a posição.
+  assert.equal(linhas[0].posicao, 1);
+  assert.equal(linhas[1].posicao, 1);
+  assert.equal(linhas[2].posicao, 3);
+});
+
 test('rankings: posição exata sem teto, paginação e minha posição', () => {
   const linhas = Array.from({ length: 25 }, (_, i) => ({
-    userId: ID(i + 1), nick: `P${i + 1}`, pontos: 100 - i, vitorias: 0, participacoes: 1, titulos: 0, posicao: i + 1
+    userId: ID(i + 1), nick: `P${i + 1}`, vitorias: 100 - i, participacoes: 101 - i, titulos: 0, vices: 0, posicao: i + 1
   }));
   assert.equal(paginar(linhas, 2).itens.length, 5);
   assert.equal(paginaDoJogador(linhas, ID(23)), 2);
@@ -117,4 +153,6 @@ test('rankings: posição exata sem teto, paginação e minha posição', () => 
   const texto = JSON.stringify(payload.embeds[0].toJSON());
   assert.match(texto, /Sua posição: 23º de 25/);
   assert.match(texto, /página 3\/3/);
+  assert.match(texto, /vitória\(s\)/);
+  assert.doesNotMatch(texto, /pontos|pts|pontuou/i);
 });
