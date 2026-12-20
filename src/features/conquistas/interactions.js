@@ -69,10 +69,20 @@ async function renderizarMural(interaction, targetId, { categoriaNumero = 1, con
   ]);
   try {
     const pagina = await montarPaginaAlbum({
-      nick: obterNomeExibicao(perfil, membro), registros, categoriaNumero
+      nick: obterNomeExibicao(perfil, membro), registros, categoriaNumero, conquistaId
     });
+    // Resumo também no texto do embed (acima da imagem): a faixa na
+    // página e este texto dizem a mesma coisa, legível no celular.
+    const { conquistaPorId } = require('./catalogo');
+    const selecionada = conquistaId ? conquistaPorId(conquistaId) : null;
+    const registroSel = selecionada ? registros.get(selecionada.id) : null;
+    const descricao = selecionada
+      ? `**${registroSel ? '✨' : '🔒'} ${selecionada.nome}**`
+        + (selecionada.repetivel && registroSel ? ` · **x${Number(registroSel.contador) || 1}** no total` : '')
+        + `\n${selecionada.resumo}`
+      : '🏛️ Sua página do álbum — escolha a categoria e toque numa conquista pra ver o resumo.';
     const embed = view.embeds[0]
-      .setDescription('🏛️ Sua página do álbum — escolha a categoria e toque numa conquista pra ver o resumo.')
+      .setDescription(descricao)
       .setImage('attachment://album-conquistas.jpg');
     return responderEfemero(interaction, {
       content: '',

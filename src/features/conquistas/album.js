@@ -62,15 +62,22 @@ function arteDaConquista(id) {
 }
 
 function quebrarNome(nome, max = 16) {
-  const palavras = String(nome).split(/\s+/);
-  const linhas = [];
-  let atual = '';
-  for (const p of palavras) {
-    if (atual && (atual + ' ' + p).length > max) { linhas.push(atual); atual = p; }
-    else atual = atual ? `${atual} ${p}` : p;
-  }
-  if (atual) linhas.push(atual);
-  return linhas.slice(0, 3);
+  const quebrar = (limite) => {
+    const palavras = String(nome).split(/\s+/);
+    const linhas = [];
+    let atual = '';
+    for (const p of palavras) {
+      if (atual && (atual + ' ' + p).length > limite) { linhas.push(atual); atual = p; }
+      else atual = atual ? `${atual} ${p}` : p;
+    }
+    if (atual) linhas.push(atual);
+    return linhas;
+  };
+  // Nome longo nunca é cortado: primeiro tenta caber em 3 linhas com
+  // linhas um pouco mais largas; se ainda passar, devolve todas as
+  // linhas e a figurinha reduz a fonte/área da arte para acomodar.
+  const linhas = quebrar(max);
+  return linhas.length > 3 ? quebrar(19) : linhas;
 }
 
 function cenaPlaceholder(def, x, y, w, h) {
@@ -95,12 +102,17 @@ function cenaPlaceholder(def, x, y, w, h) {
 function figurinha(def, registro, x, y, w, h, totalCategoria) {
   const numero = String(def.numero).padStart(2, '0');
   const linhas = quebrarNome(def.nome);
-  const fonteNome = linhas.length >= 3 ? 16 : (linhas.some((l) => l.length > 14) ? 19 : 22);
-  const nomeBaseY = registro
-    ? y + h - 34 - (linhas.length - 1) * 11
-    : y + h - 52 + (linhas.length - 1) * 4;
+  const fonteNome = linhas.length >= 5 ? 13
+    : linhas.length === 4 ? 14
+    : linhas.length === 3 ? 16
+    : (linhas.some((l) => l.length > 14) ? 19 : 22);
+  const alturaLinha = fonteNome + 3;
+  // Ancora pela última linha, sempre dentro da figurinha: nome de
+  // 3+ linhas cresce para cima, nunca vaza pela borda de baixo.
+  const ultimaLinhaY = registro ? y + h - 18 : y + h - 24;
+  const nomeBaseY = ultimaLinhaY - (linhas.length - 1) * alturaLinha;
   const nomeSvg = linhas.map((l, i) =>
-    `<text x="${x + w / 2}" y="${nomeBaseY + i * (fonteNome + 4)}" font-family="Verdana,sans-serif" font-weight="bold" font-size="${fonteNome}" fill="${registro ? '#f5eeda' : '#8b93b8'}" text-anchor="middle">${escaparXml(l.toUpperCase())}</text>`
+    `<text x="${x + w / 2}" y="${nomeBaseY + i * alturaLinha}" font-family="Verdana,sans-serif" font-weight="bold" font-size="${fonteNome}" fill="${registro ? '#f5eeda' : '#8b93b8'}" text-anchor="middle">${escaparXml(l.toUpperCase())}</text>`
   ).join('');
 
   if (!registro) {
@@ -117,19 +129,29 @@ function figurinha(def, registro, x, y, w, h, totalCategoria) {
 
   const rara = ehRara(def, totalCategoria);
   const arte = arteDaConquista(def.id);
-  const cenaH = h - 96;
+  // Nome de 4+ linhas ganha caixa maior e a arte encolhe um pouco,
+  // em vez de o texto invadir a cena ou vazar da figurinha.
+  const alturaCaixaNome = Math.max(73, linhas.length * alturaLinha + 12);
+  const cenaH = h - 23 - alturaCaixaNome;
   const clipId = `clip${def.numero}`;
   const cena = arte
     ? `<image href="${arte}" x="${x + 9}" y="${y + 9}" width="${w - 18}" height="${cenaH}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})"/>`
     : `<g clip-path="url(#${clipId})">${cenaPlaceholder(def, x + 9, y + 9, w - 18, cenaH)}</g>`;
   const estrelas = linhas.length >= 3 ? '' : '★'.repeat(Math.min(5, Math.max(1, Number(def.limiar) || 1)));
-  const repetida = def.repetivel && Number(registro.contador) > 1
-    ? `<g><circle cx="${x + w - 30}" cy="${y + 30}" r="23" fill="#b8860b" stroke="#ffe9a8" stroke-width="2"/>
-       <text x="${x + w - 30}" y="${y + 38}" font-family="Verdana,sans-serif" font-weight="bold" font-size="17" fill="#fff8e0" text-anchor="middle">x${Number(registro.contador)}</text></g>`
+  // Selo de repetidas: pill dourado padronizado no canto inferior
+  // direito da arte, logo acima da caixa do nome — nunca cobre nome
+  // nem o selo numerado. Repetível acesa sempre mostra o total
+  // (x1, x2, x12), para ficar claro onde o número mora.
+  const totalRepetidas = Number(registro.contador) || 1;
+  const textoSelo = `x${totalRepetidas}`;
+  const larguraSelo = 34 + textoSelo.length * 13;
+  const repetida = def.repetivel
+    ? `<g><rect x="${x + w - 16 - larguraSelo}" y="${y + cenaH - 30}" width="${larguraSelo}" height="34" rx="17" fill="#b8860b" stroke="#ffe9a8" stroke-width="2"/>
+       <text x="${x + w - 16 - larguraSelo / 2}" y="${y + cenaH - 7}" font-family="Verdana,sans-serif" font-weight="bold" font-size="19" fill="#fff8e0" text-anchor="middle">${textoSelo}</text></g>`
     : '';
   const brilho = rara
     ? `<rect x="${x + 3}" y="${y + 3}" width="${w - 6}" height="${h - 6}" rx="15" fill="none" stroke="url(#ouro)" stroke-width="5"/>
-       <text x="${x + w - 22}" y="${y + cenaH - 6}" font-size="26" fill="#ffe9a8">✦</text>
+       <text x="${x + 14}" y="${y + cenaH - 4}" font-size="26" fill="#ffe9a8">✦</text>
        <text x="${x + 12}" y="${y + 66}" font-size="20" fill="#ffe9a8">✦</text>`
     : '';
 
@@ -148,7 +170,36 @@ function figurinha(def, registro, x, y, w, h, totalCategoria) {
   </g>`;
 }
 
-function montarSvgPagina({ nick, registros, categoriaNumero = 1 }) {
+// Quebra texto corrido em linhas de até `limite` caracteres (resumo).
+function quebrarTexto(texto, limite = 92) {
+  const linhas = [];
+  let atual = '';
+  for (const p of String(texto).split(/\s+/)) {
+    if (atual && (atual + ' ' + p).length > limite) { linhas.push(atual); atual = p; }
+    else atual = atual ? `${atual} ${p}` : p;
+  }
+  if (atual) linhas.push(atual);
+  return linhas;
+}
+
+// Faixa de resumo no rodapé da página: conquista tocada mostra nome,
+// resumo legível e, se repetível, o total xN — dentro da própria
+// imagem, sem depender de campo de embed escondido embaixo dela.
+function faixaResumo(def, registro, y) {
+  const status = registro
+    ? (def.repetivel ? `★ acesa · x${Number(registro.contador) || 1} no total` : '★ acesa')
+    : 'conquista não feita ainda';
+  const linhas = quebrarTexto(def.resumo).slice(0, 2);
+  return `
+  <g>
+    <rect x="44" y="${y}" width="${LARGURA - 88}" height="104" rx="14" fill="#14142e" fill-opacity="0.85" stroke="#d4af37" stroke-width="2"/>
+    <text x="68" y="${y + 36}" font-family="Verdana,sans-serif" font-weight="bold" font-size="24" fill="#f5d76e">${escaparXml(def.nome)}</text>
+    <text x="${LARGURA - 68}" y="${y + 36}" font-family="Verdana,sans-serif" font-size="19" fill="#c3c9e8" text-anchor="end">${status}</text>
+    ${linhas.map((l, i) => `<text x="68" y="${y + 66 + i * 26}" font-family="Verdana,sans-serif" font-size="20" fill="#f5eeda">${escaparXml(l)}</text>`).join('')}
+  </g>`;
+}
+
+function montarSvgPagina({ nick, registros, categoriaNumero = 1, conquistaId = null }) {
   const categoria = CATEGORIAS.find((c) => c.numero === Number(categoriaNumero)) || CATEGORIAS[0];
   const daCategoria = conquistasDaCategoria(categoria.numero);
   const acesasTotal = CONQUISTAS.filter((c) => registros.has(c.id)).length;
@@ -159,7 +210,10 @@ function montarSvgPagina({ nick, registros, categoriaNumero = 1 }) {
   const margem = (LARGURA - (cols * cardW + (cols - 1) * gap)) / 2;
   const topo = 216;
   const linhasGrade = Math.ceil(daCategoria.length / cols);
-  const altura = topo + linhasGrade * cardH + (linhasGrade - 1) * gap + 44;
+  const selecionada = conquistaId
+    ? daCategoria.find((c) => c.id === conquistaId) || null : null;
+  const alturaResumo = selecionada ? 118 : 0;
+  const altura = topo + linhasGrade * cardH + (linhasGrade - 1) * gap + 44 + alturaResumo;
 
   const cards = daCategoria.map((def, i) => {
     const linha = Math.floor(i / cols);
@@ -190,27 +244,28 @@ function montarSvgPagina({ nick, registros, categoriaNumero = 1 }) {
   <rect x="290" y="176" width="500" height="12" rx="6" fill="#ffffff" fill-opacity="0.16"/>
   <rect x="290" y="176" width="${Math.max(12, 500 * acesasTotal / CONQUISTAS.length)}" height="12" rx="6" fill="url(#ouro)"/>
   ${cards}
+  ${selecionada ? faixaResumo(selecionada, registros.get(selecionada.id), altura - alturaResumo - 30) : ''}
 </svg>`;
 }
 
-function chavePagina({ nick, registros, categoriaNumero }) {
+function chavePagina({ nick, registros, categoriaNumero, conquistaId = null }) {
   const estado = [...registros.entries()]
     .map(([id, r]) => `${id}:${Number(r?.contador) || 1}`).sort().join(',');
   return crypto.createHash('sha256')
-    .update(`${nick}|${categoriaNumero}|${estado}`).digest('hex');
+    .update(`${nick}|${categoriaNumero}|${conquistaId || ''}|${estado}`).digest('hex');
 }
 
 // Monta (ou reaproveita do cache) o JPEG da página. Nunca lança para a
 // interação: quem chama trata null como fallback textual.
-async function montarPaginaAlbum({ nick, registros, categoriaNumero = 1 }) {
-  const chave = chavePagina({ nick, registros, categoriaNumero });
+async function montarPaginaAlbum({ nick, registros, categoriaNumero = 1, conquistaId = null }) {
+  const chave = chavePagina({ nick, registros, categoriaNumero, conquistaId });
   if (cachePaginas.has(chave)) {
     const buffer = cachePaginas.get(chave);
     cachePaginas.delete(chave);
     cachePaginas.set(chave, buffer); // LRU: marca como recente
     return { buffer, chave, doCache: true };
   }
-  const svg = montarSvgPagina({ nick, registros, categoriaNumero });
+  const svg = montarSvgPagina({ nick, registros, categoriaNumero, conquistaId });
   const buffer = await sharp(Buffer.from(svg)).jpeg({ quality: 82 }).toBuffer();
   cachePaginas.set(chave, buffer);
   while (cachePaginas.size > CACHE_MAX) {

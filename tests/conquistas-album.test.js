@@ -57,3 +57,46 @@ test('álbum: rara brilha dourado (degrau alto ou fecho da categoria)', () => {
   const svg = montarSvgPagina({ nick: 'Alxso', registros: registrosTitulos(), categoriaNumero: 1 });
   assert.match(svg, /stroke="url\(#ouro\)"/);
 });
+
+test('álbum: nome longo nunca é cortado nem vaza da figurinha', () => {
+  const { CONQUISTAS } = require('../src/features/conquistas/catalogo');
+  const todas = new Map(CONQUISTAS.map((c) => [c.id, { contador: 1 }]));
+  for (let cat = 1; cat <= 20; cat++) {
+    for (const registros of [todas, new Map()]) {
+      const svg = montarSvgPagina({ nick: 'Alxso', registros, categoriaNumero: cat });
+      const texto = svg.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').toUpperCase();
+      for (const def of CONQUISTAS.filter((c) => c.categoriaNumero === cat)) {
+        for (const palavra of def.nome.toUpperCase().split(/\s+/)) {
+          assert.ok(texto.includes(palavra), `${def.nome} sem "${palavra}"`);
+        }
+      }
+    }
+  }
+  // O nome mais longo do catálogo aparece inteiro na página 2.
+  const svg = montarSvgPagina({ nick: 'Alxso', registros: new Map(), categoriaNumero: 2 });
+  assert.match(svg, /EDIÇÕES\)/);
+});
+
+test('álbum: selo xN padronizado (x1, x2, x12) e resumo na faixa da página', () => {
+  const registros = new Map([
+    ['titulos-primeira-gloria', { contador: 1 }],
+    ['titulos-campeao-perfeito-venceu-todas-as-partidas', { contador: 12 }]
+  ]);
+  const svg = montarSvgPagina({
+    nick: 'Ω Alxso', registros, categoriaNumero: 1,
+    conquistaId: 'titulos-campeao-perfeito-venceu-todas-as-partidas'
+  });
+  // Selo da repetível acesa mostra o total, inclusive x12 sem cortar.
+  assert.match(svg, />x12</);
+  assert.match(svg, /x12 no total/);
+  // Resumo da conquista tocada dentro da própria página.
+  assert.match(svg, /Campeão vencendo todas as partidas, sem empate nem derrota\./);
+  assert.match(svg, /Campeão Perfeito \(venceu todas as partidas\)/);
+  // Sem seleção, sem faixa; cache distingue seleção.
+  const semSelecao = montarSvgPagina({ nick: 'Ω Alxso', registros, categoriaNumero: 1 });
+  assert.doesNotMatch(semSelecao, /no total/);
+  assert.notEqual(
+    chavePagina({ nick: 'A', registros, categoriaNumero: 1, conquistaId: 'x' }),
+    chavePagina({ nick: 'A', registros, categoriaNumero: 1 })
+  );
+});
