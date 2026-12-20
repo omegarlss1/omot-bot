@@ -709,6 +709,23 @@ function parseDataBR(texto) {
   return data;
 }
 
+function parseDataHoraBR(texto) {
+  const match = String(texto || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+([01]\d|2[0-3]):([0-5]\d))?$/);
+  if (!match) return null;
+  const [, dd, mm, yyyy, hh, min] = match;
+  const dia = Number(dd); const mes = Number(mm); const ano = Number(yyyy);
+  const data = hh === undefined
+    ? new Date(ano, mes - 1, dia, 23, 59, 59)
+    : new Date(ano, mes - 1, dia, Number(hh), Number(min), 0);
+  if (data.getFullYear() !== ano || data.getMonth() !== mes - 1 || data.getDate() !== dia) return null;
+  return data;
+}
+
+function limiteInscricoesPadrao(dataInicio, horarioInicio) {
+  const { dataInicio: inicio } = construirPeriodoEvento(dataInicio, horarioInicio);
+  return new Date(inicio.getTime() - 60 * 60 * 1000);
+}
+
 function construirPeriodoEvento(dataInicio, horarioInicio, duracaoMin = 180) {
   const horario = String(horarioInicio || '').match(/^([01]\d|2[0-3]):([0-5]\d)$/);
   if (!horario) throw new Error('Horário inválido. Use o formato HH:MM.');
@@ -772,11 +789,11 @@ function buildConfigModal() {
     new ActionRowBuilder().addComponents(
       new TextInputBuilder()
         .setCustomId('data_limite')
-        .setLabel('Limite de Inscrições')
+        .setLabel('Inscrições até')
         .setStyle(TextInputStyle.Short)
-        .setPlaceholder('30/11/2026')
-        .setMaxLength(10)
-        .setRequired(true)
+        .setPlaceholder('Vazio = 1h antes do início · ou 30/11/2026 18:00')
+        .setMaxLength(16)
+        .setRequired(false)
     ),
     new ActionRowBuilder().addComponents(
       new TextInputBuilder()
@@ -807,18 +824,20 @@ async function onSubmitConfigDados(interaction) {
   const nome = interaction.fields.getTextInputValue('nome_campeonato');
   const dataInicioStr = interaction.fields.getTextInputValue('data_inicio') || '';
   const dataInicio = parseDataBR(dataInicioStr);
-  const dataLimite = parseDataBR(interaction.fields.getTextInputValue('data_limite') || '');
+  const textoLimite = interaction.fields.getTextInputValue('data_limite')?.trim() || '';
   const horarioInicio = interaction.fields.getTextInputValue('horario_base')?.trim() || '19:00';
   const descricao = interaction.fields.getTextInputValue('descricao')?.trim() || '';
 
   if (!dataInicio) {
     return interaction.reply({ content: 'Data de início inválida. Use uma data real no formato DD/MM/AAAA.', flags: 64 });
   }
-  if (!dataLimite || dataLimite > dataInicio) {
-    return interaction.reply({ content: 'Data limite inválida. Use uma data real no formato DD/MM/AAAA, igual ou anterior à data do evento.', flags: 64 });
-  }
   if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(horarioInicio)) {
     return interaction.reply({ content: 'Horário inválido. Use o formato HH:MM, entre 00:00 e 23:59.', flags: 64 });
+  }
+  const dataLimite = textoLimite ? parseDataHoraBR(textoLimite) : limiteInscricoesPadrao(dataInicio, horarioInicio);
+  const inicioEvento = construirPeriodoEvento(dataInicio, horarioInicio).dataInicio;
+  if (!dataLimite || dataLimite > inicioEvento) {
+    return interaction.reply({ content: 'Prazo de inscrições inválido. Use DD/MM/AAAA HH:MM, até o horário de início — ou deixe vazio para fechar 1h antes.', flags: 64 });
   }
 
   const userId = interaction.user.id;
@@ -857,7 +876,7 @@ function buildConfigPanel(userId, configOverride) {
       return item ? `${item.emoji} ${item.label}` : rank;
     });
   const dataInicio = new Date(cfg.dataInicio).toLocaleDateString('pt-BR');
-  const dataLimite = new Date(cfg.dataLimiteInscricoes).toLocaleDateString('pt-BR');
+  const dataLimite = new Date(cfg.dataLimiteInscricoes).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const campos = avancado
     ? [
       {
@@ -879,7 +898,7 @@ function buildConfigPanel(userId, configOverride) {
     ]
     : [];
   const descricaoEtapaUm = `**${cfg.nome}** • ${dataInicio} às ${cfg.horarioInicio}\n` +
-    `Limite inscrições: ${dataLimite}\n\n` +
+    `Inscrições abertas até: ${dataLimite}\n\n` +
     'Selecione as opções abaixo. Ranks pode ter múltipla escolha.' +
     (nomeRanks.length ? `\n\nRanks: ${nomeRanks.join(', ')} (${nomeRanks.length})` : '');
   const embed = {
@@ -5144,6 +5163,8 @@ module.exports = {
   isConfigComplete,
   obterFormatosDisponiveis,
   parseDataBR,
+  parseDataHoraBR,
+  limiteInscricoesPadrao,
   construirPeriodoEvento,
   construirModalInscricaoTime,
   publicarPainelInscricao,

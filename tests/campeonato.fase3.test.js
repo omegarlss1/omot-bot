@@ -52,7 +52,7 @@ test('modal de dados do campeonato usa labels curtos e placeholders explicativos
     assert.deepEqual(campos.map(({ label }) => label), [
       'Nome do Campeonato',
       'Data de Início',
-      'Limite de Inscrições',
+      'Inscrições até',
       'Horário Base',
       'Carta do Organizador'
     ]);
@@ -60,13 +60,13 @@ test('modal de dados do campeonato usa labels curtos e placeholders explicativos
     assert.deepEqual(campos.map(({ placeholder }) => placeholder), [
       'Ex: Ômega #42',
       '01/12/2026',
-      '30/11/2026',
+      'Vazio = 1h antes do início · ou 30/11/2026 18:00',
       '19:00',
       'Regras extras, premiação, mensagem para os jogadores (opcional)'
     ]);
     assert.deepEqual(campos.map(({ style }) => style), [1, 1, 1, 1, 2]);
-    assert.deepEqual(campos.map(({ required }) => required), [true, true, true, true, false]);
-    assert.deepEqual(campos.map(({ max_length }) => max_length), [50, 10, 10, 5, 500]);
+    assert.deepEqual(campos.map(({ required }) => required), [true, true, false, true, false]);
+    assert.deepEqual(campos.map(({ max_length }) => max_length), [50, 10, 16, 5, 500]);
     assert.equal(campos[0].min_length, 3);
   });
 });
@@ -279,7 +279,7 @@ test('painel de criação empilha escolhas gerais e mostra opções condicionais
     ]);
     assert.equal(painelGeral.embeds[0].title, '⚙️ Configurar Campeonato — Etapa 1/2');
     assert.equal(painelGeral.embeds[0].description,
-      '**Copa Ômega** • 01/12/2026 às 19:00\nLimite inscrições: 30/11/2026\n\nSelecione as opções abaixo. Ranks pode ter múltipla escolha.\n\nRanks: 🥇 Ouro (1)');
+      '**Copa Ômega** • 01/12/2026 às 19:00\nInscrições abertas até: 30/11/2026, 00:00\n\nSelecione as opções abaixo. Ranks pode ter múltipla escolha.\n\nRanks: 🥇 Ouro (1)');
     assert.equal('fields' in painelGeral.embeds[0], false);
     const [menuModo, menuRanks, menuSimultaneidade, menuEntrada] = linhasGerais.slice(0, 4).map((linha) => linha[0]);
     assert.deepEqual(
