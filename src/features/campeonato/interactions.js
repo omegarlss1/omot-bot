@@ -1042,13 +1042,14 @@ function buildConfigPanel(userId, configOverride) {
 async function atualizarPainelConfig(interaction, userId, nome) {
   const inicio = diagInicio(nome, interaction);
   try {
-    await interaction.deferUpdate();
-    const ackMs = Date.now() - inicio;
+    // Uma chamada só: deferUpdate + editReply são duas idas ao Discord e,
+    // se a primeira pendura, o painel nunca atualiza e nada é registrado
+    // (teste guiado de 20/12/2026: seleções recebidas, nenhum ack/erro).
     const inicioBuild = Date.now();
     const payload = buildConfigPanel(userId);
     const buildMs = Date.now() - inicioBuild;
-    const resultado = await interaction.editReply(payload);
-    console.log(`[Diag Campeonato] ${nome} ack=${ackMs}ms build=${buildMs}ms total=${Date.now() - inicio}ms`);
+    const resultado = await interaction.update(payload);
+    console.log(`[Diag Campeonato] ${nome} build=${buildMs}ms total=${Date.now() - inicio}ms`);
     return resultado;
   } catch (error) {
     console.error(`[Diag Campeonato] ${nome} falhou total=${Date.now() - inicio}ms:`, {
@@ -4424,10 +4425,9 @@ function diagInicio(nome, interaction) {
 
 async function diagUpdate(nome, t0, interaction, payload) {
   try {
-    await interaction.deferUpdate();
-    const ackMs = Date.now() - t0;
-    const resultado = await interaction.editReply(payload);
-    console.log(`[Diag Campeonato] ${nome} ack=${ackMs}ms total=${Date.now() - t0}ms`);
+    // Mesmo caminho único de atualizarPainelConfig: interaction.update direto.
+    const resultado = await interaction.update(payload);
+    console.log(`[Diag Campeonato] ${nome} total=${Date.now() - t0}ms`);
     return resultado;
   } catch (err) {
     console.error(`[Diag Campeonato] ${nome} falhou após ${Date.now() - t0}ms:`, { message: err?.message, code: err?.code });
@@ -5159,6 +5159,8 @@ module.exports = {
   register,
   temPermissaoOrganizador,
   buildConfigPanel,
+  atualizarPainelConfig,
+  diagUpdate,
   buildConfigModal,
   isConfigComplete,
   obterFormatosDisponiveis,
