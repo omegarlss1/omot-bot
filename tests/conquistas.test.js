@@ -179,9 +179,16 @@ test('mural: acesas × apagadas, contador e resumo ao selecionar', () => {
   assert.match(embed.description, /🔒 ~~Bicampeão~~/);
   assert.equal(embed.fields[0].name.includes('Bicampeão'), true);
   assert.match(embed.fields[0].value, /Ainda apagada/);
-  assert.equal(view.components.length, 2);
-  assert.equal(view.components[0].toJSON().components[0].options.length, 20);
-  assert.equal(view.components[1].toJSON().components[0].options.length, 7);
+  // Sem dropdown de conquista: botões diretos (1 toque = resumo).
+  const json = view.components.map((r) => r.toJSON());
+  assert.equal(json[0].components[0].options.length, 20); // seletor de categoria
+  const botoes = json.slice(1).flatMap((r) => r.components);
+  assert.equal(botoes.length, 7);
+  assert.ok(botoes.every((b) => b.type === 2 && b.custom_id.startsWith('btn_mural_conquista_123_')));
+  assert.match(botoes[0].label, /01 ✨ Primeira Glória/);
+  assert.match(botoes[1].label, /02 🔒 Bicampeão/);
+  // Junto das abas do perfil (1 row), fecha dentro das 5 rows do Discord.
+  assert.ok(view.components.length + 1 <= 5);
 });
 
 test('comando /conquista existe com conceder/revogar e autocomplete', async () => {
@@ -196,4 +203,27 @@ test('comando /conquista existe com conceder/revogar e autocomplete', async () =
   });
   assert.ok(opcoes.length >= 1 && opcoes.length <= 25);
   assert.ok(opcoes.every((o) => conquistaPorId(o.value)));
+});
+
+test('mural: categoria de 16 conquistas pagina botões dentro das 5 rows', () => {
+  const registros = new Map();
+  const pagina1 = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 16 });
+  const json1 = pagina1.components.map((r) => r.toJSON());
+  // categoria + 2 fileiras de 4 botões + paginação + abas do perfil = 5 rows
+  assert.equal(json1.length + 1, 5);
+  assert.equal(json1.slice(1, 3).flatMap((r) => r.components).length, 8);
+  assert.match(json1[3].components[1].label, /Conquistas 1\/2/);
+  const pagina2 = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 16, subpagina: 1 });
+  const botoes2 = pagina2.components.map((r) => r.toJSON()).slice(1, 3).flatMap((r) => r.components);
+  assert.equal(botoes2.length, 8);
+  const ids1 = new Set(json1.slice(1, 3).flatMap((r) => r.components).map((b) => b.custom_id));
+  assert.ok(botoes2.every((b) => !ids1.has(b.custom_id)));
+});
+
+test('mural: trocar de categoria limpa a seleção e o resumo', () => {
+  const registros = new Map();
+  const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 2 });
+  assert.equal(view.embeds[0].data.fields, undefined);
+  const botoes = view.components.map((r) => r.toJSON()).slice(1).flatMap((r) => r.components);
+  assert.ok(botoes.every((b) => b.style !== 1)); // nenhum botão Primary (selecionado)
 });

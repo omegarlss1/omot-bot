@@ -3,7 +3,7 @@
 // como o resto do perfil. Visual no padrão da casa: dourado ÔMEGA,
 // moldura grega em texto (meandro) e barra de progresso.
 
-const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { CONQUISTAS, CATEGORIAS, conquistaPorId, conquistasDaCategoria } = require('./catalogo');
 
 const OURO_OMEGA = '#FFD700';
@@ -22,7 +22,14 @@ function linhaConquista(def, registro) {
 }
 
 // registros: Map conquistaId -> documento (contador, datas, evidência)
-function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conquistaId = null }) {
+const BOTOES_POR_SUBPAGINA = 8;
+
+function nomeCurtoBotao(nome) {
+  const limpo = String(nome || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  return limpo.length > 16 ? `${limpo.slice(0, 15).trimEnd()}…` : limpo;
+}
+
+function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conquistaId = null, subpagina = 0 }) {
   const acesas = CONQUISTAS.filter((c) => registros.has(c.id)).length;
   const daCategoria = conquistasDaCategoria(categoriaNumero);
   const categoria = CATEGORIAS.find((c) => c.numero === Number(categoriaNumero)) || CATEGORIAS[0];
@@ -40,7 +47,7 @@ function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conqui
       daCategoria.map((def) => linhaConquista(def, registros.get(def.id))).join('\n'),
       MEANDRO
     ].join('\n'))
-    .setFooter({ text: 'ÔMEGA • escolha uma categoria e toque numa conquista pra ver o que ela é' });
+    .setFooter({ text: 'ÔMEGA • toque num botão abaixo pra ver o resumo da conquista' });
 
   const selecionada = conquistaId ? conquistaPorId(conquistaId) : null;
   if (selecionada) {
@@ -69,23 +76,44 @@ function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conqui
       };
     }));
 
-  const selectConquista = new StringSelectMenuBuilder()
-    .setCustomId(`select_mural_conquista_${targetId}`)
-    .setPlaceholder('✨ Toque numa conquista pra ver o resumo')
-    .addOptions(daCategoria.map((def) => ({
-      label: `${registros.has(def.id) ? '✨' : '🔒'} ${def.nome}`.slice(0, 100),
-      value: def.id,
-      description: def.resumo.slice(0, 100),
-      default: def.id === conquistaId
-    })));
+  // Botões diretos por conquista (1 toque = resumo), sem dropdown.
+  // 8 por subpágina em 2 fileiras de 4: com o seletor de categoria, a
+  // paginação (quando a categoria passa de 8) e as abas do perfil,
+  // a tela fecha em no máximo 5 rows, o limite do Discord.
+  const totalSubpaginas = Math.max(1, Math.ceil(daCategoria.length / BOTOES_POR_SUBPAGINA));
+  const sub = Math.min(Math.max(0, Number(subpagina) || 0), totalSubpaginas - 1);
+  const visiveis = daCategoria.slice(sub * BOTOES_POR_SUBPAGINA, (sub + 1) * BOTOES_POR_SUBPAGINA);
+  const botoes = visiveis.map((def) => new ButtonBuilder()
+    .setCustomId(`btn_mural_conquista_${targetId}_${def.id}`)
+    .setLabel(`${String(def.numero).padStart(2, '0')} ${registros.has(def.id) ? '✨' : '🔒'} ${nomeCurtoBotao(def.nome)}`)
+    .setStyle(def.id === conquistaId
+      ? ButtonStyle.Primary
+      : (registros.has(def.id) ? ButtonStyle.Success : ButtonStyle.Secondary)));
+  const linhasBotoes = [];
+  for (let i = 0; i < botoes.length; i += 4) {
+    linhasBotoes.push(new ActionRowBuilder().addComponents(botoes.slice(i, i + 4)));
+  }
+  if (totalSubpaginas > 1) {
+    linhasBotoes.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`btn_mural_pagina_${targetId}_${categoria.numero}_${Math.max(0, sub - 1)}`)
+        .setLabel('◀ Anteriores').setStyle(ButtonStyle.Secondary).setDisabled(sub === 0),
+      new ButtonBuilder()
+        .setCustomId(`btn_mural_pagina_info_${targetId}`)
+        .setLabel(`Conquistas ${sub + 1}/${totalSubpaginas}`).setStyle(ButtonStyle.Secondary).setDisabled(true),
+      new ButtonBuilder()
+        .setCustomId(`btn_mural_pagina_${targetId}_${categoria.numero}_${Math.min(totalSubpaginas - 1, sub + 1)}`)
+        .setLabel('Próximas ▶').setStyle(ButtonStyle.Secondary).setDisabled(sub === totalSubpaginas - 1)
+    ));
+  }
 
   return {
     embeds: [embed],
     components: [
       new ActionRowBuilder().addComponents(selectCategoria),
-      new ActionRowBuilder().addComponents(selectConquista)
+      ...linhasBotoes
     ]
   };
 }
 
-module.exports = { buildMuralView, barraProgresso, linhaConquista };
+module.exports = { buildMuralView, barraProgresso, linhaConquista, BOTOES_POR_SUBPAGINA };

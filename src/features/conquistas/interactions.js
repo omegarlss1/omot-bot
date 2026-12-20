@@ -45,7 +45,7 @@ async function catchUpAutomatico(interaction, targetId, perfil, membro) {
   }
 }
 
-async function renderizarMural(interaction, targetId, { categoriaNumero = 1, conquistaId = null } = {}) {
+async function renderizarMural(interaction, targetId, { categoriaNumero = 1, conquistaId = null, subpagina = 0 } = {}) {
   // A página do álbum é imagem montada na hora: defere antes para nunca
   // estourar o prazo da interação (followUp/update efêmero depois).
   if (!interaction.deferred && !interaction.replied) {
@@ -61,7 +61,8 @@ async function renderizarMural(interaction, targetId, { categoriaNumero = 1, con
     nick: obterNomeExibicao(perfil, membro),
     registros,
     categoriaNumero,
-    conquistaId
+    conquistaId,
+    subpagina
   });
   const components = compactarLinhasComponentes([
     ...view.components,
@@ -118,9 +119,37 @@ async function onSelectMuralConquista(interaction) {
   });
 }
 
+async function onBotaoMuralConquista(interaction) {
+  const resto = interaction.customId.replace(/^btn_mural_conquista_/, '');
+  const sep = resto.indexOf('_');
+  const targetId = resto.slice(0, sep);
+  const { conquistaPorId, conquistasDaCategoria } = require('./catalogo');
+  const { BOTOES_POR_SUBPAGINA } = require('./mural');
+  const def = conquistaPorId(resto.slice(sep + 1));
+  if (!def) return renderizarMural(interaction, targetId);
+  const indice = conquistasDaCategoria(def.categoriaNumero).findIndex((c) => c.id === def.id);
+  return renderizarMural(interaction, targetId, {
+    categoriaNumero: def.categoriaNumero,
+    conquistaId: def.id,
+    subpagina: Math.floor(Math.max(0, indice) / BOTOES_POR_SUBPAGINA)
+  });
+}
+
+async function onBotaoMuralPagina(interaction) {
+  const partes = interaction.customId.replace(/^btn_mural_pagina_/, '').split('_');
+  const subpagina = Number(partes.pop()) || 0;
+  const categoriaNumero = Number(partes.pop()) || 1;
+  const targetId = partes.join('_');
+  // Trocar de subpágina limpa a seleção: resumo some até o próximo toque.
+  return renderizarMural(interaction, targetId, { categoriaNumero, subpagina });
+}
+
 function register(registry) {
   registry.button(/^btn_aba_perfil_mural_/, onAbaMural);
+  registry.button(/^btn_mural_conquista_/, onBotaoMuralConquista);
+  registry.button(/^btn_mural_pagina_\d/, onBotaoMuralPagina);
   registry.select(/^select_mural_categoria_/, onSelectMuralCategoria);
+  // Legado: telas antigas com dropdown de conquista continuam respondendo.
   registry.select(/^select_mural_conquista_/, onSelectMuralConquista);
 }
 
