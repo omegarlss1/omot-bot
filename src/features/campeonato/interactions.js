@@ -897,10 +897,18 @@ function buildConfigPanel(userId, configOverride) {
       }
     ]
     : [];
+  const faltandoEtapaUm = [
+    cfg.modo ? null : 'modo de jogo',
+    nomeRanks.length ? null : 'ranks',
+    typeof cfg.baseadoEmInscricoes === 'boolean' ? null : 'limite de times'
+  ].filter(Boolean);
   const descricaoEtapaUm = `**${cfg.nome}** • ${dataInicio} às ${cfg.horarioInicio}\n` +
     `Inscrições abertas até: ${dataLimite}\n\n` +
-    'Selecione as opções abaixo. Ranks pode ter múltipla escolha.' +
-    (nomeRanks.length ? `\n\nRanks: ${nomeRanks.join(', ')} (${nomeRanks.length})` : '');
+    `⚔️ Modo: ${cfg.modo ? getModoLabel(cfg.modo) : 'escolha abaixo'}\n` +
+    `🏅 Ranks: ${nomeRanks.length ? nomeRanks.join(', ') : 'escolha abaixo (pode vários)'}\n` +
+    `⏱️ Partidas: ${cfg.simultaneo === false ? 'sequenciais (uma por vez)' : 'simultâneas (várias ao mesmo tempo)'}\n` +
+    `👥 Times: ${cfg.baseadoEmInscricoes === true ? 'ilimitados' : cfg.baseadoEmInscricoes === false ? 'com limite (número na próxima etapa)' : 'escolha abaixo'}\n\n` +
+    (faltandoEtapaUm.length ? `Falta escolher: ${faltandoEtapaUm.join(', ')}.` : 'Tudo escolhido — pode continuar.');
   const embed = {
     title: avancado ? '⚙️ Configurar campeonato — Etapa 2/2' : '⚙️ Configurar Campeonato — Etapa 1/2',
     description: avancado
@@ -916,8 +924,8 @@ function buildConfigPanel(userId, configOverride) {
     const modos = [
       { value: 'duelos', modo: '1v1', label: 'Duelos (x1)', emoji: '⚔️', description: '1v1' },
       { value: 'duplas', modo: '2v2', label: 'Duplas (x2)', emoji: '👥', description: '2v2' },
-      { value: 'squad', modo: '4v4', label: 'Esquadrões (x4)', emoji: '🛡️', description: '4v4' },
       { value: '3v3', modo: '3v3', label: 'Triplas (x3)', emoji: '⚔️', description: '3v3' },
+      { value: 'squad', modo: '4v4', label: 'Esquadrões (x4)', emoji: '🛡️', description: '4v4 · revezamento de duplas' },
       { value: '6v6', modo: '6v6', label: 'Sextetos (x6)', emoji: '👥', description: '6v6' },
       { value: '8v8', modo: '8v8', label: 'Octetos (x8)', emoji: '👥', description: '8v8' },
       { value: '10v10', modo: '10v10', label: '10 jogadores', emoji: '👥', description: '10v10' },
@@ -939,7 +947,7 @@ function buildConfigPanel(userId, configOverride) {
       .setCustomId('ranks_selecao')
       .setPlaceholder(nomeRanks.length
         ? `${nomeRanks.length} rank${nomeRanks.length === 1 ? '' : 's'} selecionado${nomeRanks.length === 1 ? '' : 's'}`
-        : '🝅 Selecione os ranks que você vai cuidar')
+        : '🏅 Ranks do campeonato (pode escolher vários)')
       .setMinValues(1)
       .setMaxValues(Math.min(8, config.ranks.length))
       .addOptions(config.ranks.map((rank) => ({
@@ -954,17 +962,17 @@ function buildConfigPanel(userId, configOverride) {
       .setMinValues(1)
       .setMaxValues(1)
       .addOptions([
-        { label: 'Simultâneas', value: 'simultaneas', description: 'Várias partidas ao mesmo tempo', default: cfg.simultaneo === true },
-        { label: 'Sequenciais', value: 'sequenciais', description: 'Uma partida por vez', default: cfg.simultaneo === false }
+        { label: 'Partidas simultâneas', value: 'simultaneas', description: 'Várias partidas ao mesmo tempo', default: cfg.simultaneo === true },
+        { label: 'Partidas sequenciais', value: 'sequenciais', description: 'Uma partida por vez', default: cfg.simultaneo === false }
       ]);
     const selectEntrada = new StringSelectMenuBuilder()
       .setCustomId('modo_entrada')
-      .setPlaceholder('👥 Limite de times?')
+      .setPlaceholder('👥 Quantos times podem entrar?')
       .setMinValues(1)
       .setMaxValues(1)
       .addOptions([
-        { label: 'Times Ilimitados', value: 'ilimitados', description: 'Sem limite, formato após inscrições', default: cfg.baseadoEmInscricoes === true },
-        { label: 'Definir Limite', value: 'definir_limite', description: 'Defina limite e já pré-agende formato', default: cfg.baseadoEmInscricoes === false }
+        { label: 'Times Ilimitados', value: 'ilimitados', description: 'Inscrições abertas; formato decidido depois', default: cfg.baseadoEmInscricoes === true },
+        { label: 'Definir Limite', value: 'definir_limite', description: 'Fecha ao encher; chave já desenhada', default: cfg.baseadoEmInscricoes === false }
       ]);
     componentes.push(
       new ActionRowBuilder().addComponents(selectModo),

@@ -279,19 +279,20 @@ test('painel de criação empilha escolhas gerais e mostra opções condicionais
     ]);
     assert.equal(painelGeral.embeds[0].title, '⚙️ Configurar Campeonato — Etapa 1/2');
     assert.equal(painelGeral.embeds[0].description,
-      '**Copa Ômega** • 01/12/2026 às 19:00\nInscrições abertas até: 30/11/2026, 00:00\n\nSelecione as opções abaixo. Ranks pode ter múltipla escolha.\n\nRanks: 🥇 Ouro (1)');
+      '**Copa Ômega** • 01/12/2026 às 19:00\nInscrições abertas até: 30/11/2026, 00:00\n\n⚔️ Modo: escolha abaixo\n🏅 Ranks: 🥇 Ouro\n⏱️ Partidas: simultâneas (várias ao mesmo tempo)\n👥 Times: escolha abaixo\n\nFalta escolher: modo de jogo, limite de times.');
     assert.equal('fields' in painelGeral.embeds[0], false);
     const [menuModo, menuRanks, menuSimultaneidade, menuEntrada] = linhasGerais.slice(0, 4).map((linha) => linha[0]);
     assert.deepEqual(
       [menuModo.custom_id, menuModo.placeholder, menuModo.min_values, menuModo.max_values],
       ['modo_jogo', '⚔️ Escolha o modo de jogo', 1, 1]
     );
-    assert.deepEqual(menuModo.options.slice(0, 3).map(({ label, value, emoji, description }) => ({
+    assert.deepEqual(menuModo.options.slice(0, 4).map(({ label, value, emoji, description }) => ({
       label, value, emoji: emoji.name, description
     })), [
       { label: 'Duelos (x1)', value: 'duelos', emoji: '⚔️', description: '1v1' },
       { label: 'Duplas (x2)', value: 'duplas', emoji: '👥', description: '2v2' },
-      { label: 'Esquadrões (x4)', value: 'squad', emoji: '🛡️', description: '4v4' }
+      { label: 'Triplas (x3)', value: '3v3', emoji: '⚔️', description: '3v3' },
+      { label: 'Esquadrões (x4)', value: 'squad', emoji: '🛡️', description: '4v4 · revezamento de duplas' }
     ]);
     assert.deepEqual(
       [menuRanks.custom_id, menuRanks.min_values, menuRanks.max_values, menuRanks.placeholder],
@@ -330,7 +331,7 @@ test('painel de criação empilha escolhas gerais e mostra opções condicionais
     });
     const ranksSelecionados = painelComTresRanks.components[1].toJSON().components[0];
     assert.equal(ranksSelecionados.placeholder, '3 ranks selecionados');
-    assert.ok(painelComTresRanks.embeds[0].description.endsWith('(3)'));
+    assert.match(painelComTresRanks.embeds[0].description, /Ranks: 👑 Ômega Champion, 🏅 Champion, 💎 Diamante/);
 
     const painelManual = buildConfigPanel('organizador', {
       ...configBase,
