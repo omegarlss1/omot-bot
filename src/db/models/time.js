@@ -12,6 +12,10 @@ const jogadorSchema = new mongoose.Schema({
   origem: { type: String, enum: ['DISCORD', 'WHATSAPP'], default: 'DISCORD' },
   telefone: { type: String, default: null },
   discordVinculadoId: { type: String, default: null },
+  // Vínculo manual/WhatsApp → Discord preserva a origem: o ID manual antigo
+  // e o telefone ficam registrados, o jogador passa a operar pelo Discord.
+  manualIdAnterior: { type: String, default: null },
+  vinculadoEm: { type: Date, default: null },
   procuracaoResponsavelId: { type: String, default: null },
   inscritoEm: { type: Date, default: Date.now }
 }, { _id: false });
