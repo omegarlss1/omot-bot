@@ -162,33 +162,63 @@ test('avaliarConquistas grava e reavalia meta sem duplicar', async () => {
   assert.equal(docs.size, 2);
 });
 
-test('mural: acesas × apagadas, contador e resumo ao selecionar', () => {
+test('mural: texto lista cumpridas com resumo e faltantes, sem botões de conquista', () => {
   const registros = new Map([
     [conquistaPorNumero(1).id, { contador: 1, primeiraVezEm: new Date('2026-12-20') }],
     [conquistaPorNumero(6).id, { contador: 3, primeiraVezEm: new Date('2026-12-20') }]
   ]);
-  const view = buildMuralView({
-    targetId: '123', nick: 'Alxs', registros, categoriaNumero: 1,
-    conquistaId: conquistaPorNumero(2).id
-  });
+  const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 1 });
   const embed = view.embeds[0].data;
   assert.match(embed.title, /MURAL DE CONQUISTAS • ALXS/);
   assert.match(embed.description, /2 de 192 conquistas acesas/);
-  assert.match(embed.description, /✨ \*\*Primeira Glória\*\*/);
-  assert.match(embed.description, /x3/);
-  assert.match(embed.description, /🔒 ~~Bicampeão~~/);
-  assert.equal(embed.fields[0].name.includes('Bicampeão'), true);
-  assert.match(embed.fields[0].value, /Ainda apagada/);
-  // Sem dropdown de conquista: botões diretos (1 toque = resumo).
+  assert.match(embed.description, /\*\*✨ Já cumpridas nesta página \(2\)\*\*/);
+  assert.match(embed.description, /✨ \*\*Primeira Glória\*\* — Seu primeiro título/);
+  assert.match(embed.description, /✨ \*\*Campeão Invicto[^*]*\*\* \*\*x3\*\* — Campeão sem perder/);
+  assert.match(embed.description, /\*\*🔒 Ainda faltam \(5\)\*\*/);
+  assert.match(embed.description, /🔒 Bicampeão — Dois títulos/);
+  assert.equal(embed.fields, undefined); // sem campo de resumo clicável
+  // Só o seletor de categoria: nenhum botão de conquista.
   const json = view.components.map((r) => r.toJSON());
-  assert.equal(json[0].components[0].options.length, 20); // seletor de categoria
-  const botoes = json.slice(1).flatMap((r) => r.components);
-  assert.equal(botoes.length, 7);
-  assert.ok(botoes.every((b) => b.type === 2 && b.custom_id.startsWith('btn_mural_conquista_123_')));
-  assert.match(botoes[0].label, /01 ✨ Primeira Glória/);
-  assert.match(botoes[1].label, /02 🔒 Bicampeão/);
-  // Junto das abas do perfil (1 row), fecha dentro das 5 rows do Discord.
-  assert.ok(view.components.length + 1 <= 5);
+  assert.equal(json.length, 1);
+  assert.equal(json[0].components.length, 1);
+  assert.equal(json[0].components[0].options.length, 20);
+  assert.ok(json.every((r) => r.components.every((c) => c.type !== 2)));
+});
+
+test('mural: maior categoria (16) tudo aceso e tudo apagado dentro dos limites', () => {
+  const { CONQUISTAS, conquistasDaCategoria } = require('../src/features/conquistas/catalogo');
+  for (let cat = 1; cat <= 20; cat++) {
+    for (const registros of [
+      new Map(CONQUISTAS.map((c) => [c.id, { contador: 12 }])),
+      new Map()
+    ]) {
+      const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: cat });
+      const embed = view.embeds[0].data;
+      assert.ok(embed.description.length <= 4096, `categoria ${cat}: ${embed.description.length}`);
+      const total = embed.title.length + embed.description.length + (embed.footer?.text.length || 0);
+      assert.ok(total <= 6000, `categoria ${cat} total ${total}`);
+    }
+  }
+  const todas = new Map(conquistasDaCategoria(16).map((c) => [c.id, { contador: 2 }]));
+  const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros: todas, categoriaNumero: 16 });
+  assert.match(view.embeds[0].data.description, /Já cumpridas nesta página \(16\)/);
+  assert.match(view.embeds[0].data.description, /Ainda faltam \(0\)/);
+  assert.match(view.embeds[0].data.description, /Página completa/);
+  for (const def of conquistasDaCategoria(16)) {
+    assert.ok(view.embeds[0].data.description.includes(def.nome), def.nome);
+    assert.ok(view.embeds[0].data.description.includes(def.resumo), def.id);
+  }
+});
+
+test('mural: trocar de categoria atualiza o texto da página', () => {
+  const registros = new Map([[conquistaPorNumero(1).id, { contador: 1 }]]);
+  const titulos = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 1 });
+  const outra = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 2 });
+  assert.match(titulos.embeds[0].data.description, /1\. Títulos/);
+  assert.match(titulos.embeds[0].data.description, /Primeira Glória/);
+  assert.doesNotMatch(outra.embeds[0].data.description, /Primeira Glória/);
+  const select = outra.components[0].toJSON().components[0];
+  assert.equal(select.options.find((o) => o.default).value, '2');
 });
 
 test('comando /conquista existe com conceder/revogar e autocomplete', async () => {
@@ -205,25 +235,3 @@ test('comando /conquista existe com conceder/revogar e autocomplete', async () =
   assert.ok(opcoes.every((o) => conquistaPorId(o.value)));
 });
 
-test('mural: categoria de 16 conquistas pagina botões dentro das 5 rows', () => {
-  const registros = new Map();
-  const pagina1 = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 16 });
-  const json1 = pagina1.components.map((r) => r.toJSON());
-  // categoria + 2 fileiras de 4 botões + paginação + abas do perfil = 5 rows
-  assert.equal(json1.length + 1, 5);
-  assert.equal(json1.slice(1, 3).flatMap((r) => r.components).length, 8);
-  assert.match(json1[3].components[1].label, /Conquistas 1\/2/);
-  const pagina2 = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 16, subpagina: 1 });
-  const botoes2 = pagina2.components.map((r) => r.toJSON()).slice(1, 3).flatMap((r) => r.components);
-  assert.equal(botoes2.length, 8);
-  const ids1 = new Set(json1.slice(1, 3).flatMap((r) => r.components).map((b) => b.custom_id));
-  assert.ok(botoes2.every((b) => !ids1.has(b.custom_id)));
-});
-
-test('mural: trocar de categoria limpa a seleção e o resumo', () => {
-  const registros = new Map();
-  const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 2 });
-  assert.equal(view.embeds[0].data.fields, undefined);
-  const botoes = view.components.map((r) => r.toJSON()).slice(1).flatMap((r) => r.components);
-  assert.ok(botoes.every((b) => b.style !== 1)); // nenhum botão Primary (selecionado)
-});

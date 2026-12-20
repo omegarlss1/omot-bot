@@ -170,36 +170,7 @@ function figurinha(def, registro, x, y, w, h, totalCategoria) {
   </g>`;
 }
 
-// Quebra texto corrido em linhas de até `limite` caracteres (resumo).
-function quebrarTexto(texto, limite = 92) {
-  const linhas = [];
-  let atual = '';
-  for (const p of String(texto).split(/\s+/)) {
-    if (atual && (atual + ' ' + p).length > limite) { linhas.push(atual); atual = p; }
-    else atual = atual ? `${atual} ${p}` : p;
-  }
-  if (atual) linhas.push(atual);
-  return linhas;
-}
-
-// Faixa de resumo no rodapé da página: conquista tocada mostra nome,
-// resumo legível e, se repetível, o total xN — dentro da própria
-// imagem, sem depender de campo de embed escondido embaixo dela.
-function faixaResumo(def, registro, y) {
-  const status = registro
-    ? (def.repetivel ? `★ acesa · x${Number(registro.contador) || 1} no total` : '★ acesa')
-    : 'conquista não feita ainda';
-  const linhas = quebrarTexto(def.resumo).slice(0, 2);
-  return `
-  <g>
-    <rect x="44" y="${y}" width="${LARGURA - 88}" height="104" rx="14" fill="#14142e" fill-opacity="0.85" stroke="#d4af37" stroke-width="2"/>
-    <text x="68" y="${y + 36}" font-family="Verdana,sans-serif" font-weight="bold" font-size="24" fill="#f5d76e">${escaparXml(def.nome)}</text>
-    <text x="${LARGURA - 68}" y="${y + 36}" font-family="Verdana,sans-serif" font-size="19" fill="#c3c9e8" text-anchor="end">${status}</text>
-    ${linhas.map((l, i) => `<text x="68" y="${y + 66 + i * 26}" font-family="Verdana,sans-serif" font-size="20" fill="#f5eeda">${escaparXml(l)}</text>`).join('')}
-  </g>`;
-}
-
-function montarSvgPagina({ nick, registros, categoriaNumero = 1, conquistaId = null }) {
+function montarSvgPagina({ nick, registros, categoriaNumero = 1 }) {
   const categoria = CATEGORIAS.find((c) => c.numero === Number(categoriaNumero)) || CATEGORIAS[0];
   const daCategoria = conquistasDaCategoria(categoria.numero);
   const acesasTotal = CONQUISTAS.filter((c) => registros.has(c.id)).length;
@@ -210,10 +181,7 @@ function montarSvgPagina({ nick, registros, categoriaNumero = 1, conquistaId = n
   const margem = (LARGURA - (cols * cardW + (cols - 1) * gap)) / 2;
   const topo = 216;
   const linhasGrade = Math.ceil(daCategoria.length / cols);
-  const selecionada = conquistaId
-    ? daCategoria.find((c) => c.id === conquistaId) || null : null;
-  const alturaResumo = selecionada ? 118 : 0;
-  const altura = topo + linhasGrade * cardH + (linhasGrade - 1) * gap + 44 + alturaResumo;
+  const altura = topo + linhasGrade * cardH + (linhasGrade - 1) * gap + 44;
 
   const cards = daCategoria.map((def, i) => {
     const linha = Math.floor(i / cols);
@@ -244,28 +212,27 @@ function montarSvgPagina({ nick, registros, categoriaNumero = 1, conquistaId = n
   <rect x="290" y="176" width="500" height="12" rx="6" fill="#ffffff" fill-opacity="0.16"/>
   <rect x="290" y="176" width="${Math.max(12, 500 * acesasTotal / CONQUISTAS.length)}" height="12" rx="6" fill="url(#ouro)"/>
   ${cards}
-  ${selecionada ? faixaResumo(selecionada, registros.get(selecionada.id), altura - alturaResumo - 30) : ''}
 </svg>`;
 }
 
-function chavePagina({ nick, registros, categoriaNumero, conquistaId = null }) {
+function chavePagina({ nick, registros, categoriaNumero }) {
   const estado = [...registros.entries()]
     .map(([id, r]) => `${id}:${Number(r?.contador) || 1}`).sort().join(',');
   return crypto.createHash('sha256')
-    .update(`${nick}|${categoriaNumero}|${conquistaId || ''}|${estado}`).digest('hex');
+    .update(`${nick}|${categoriaNumero}|${estado}`).digest('hex');
 }
 
 // Monta (ou reaproveita do cache) o JPEG da página. Nunca lança para a
 // interação: quem chama trata null como fallback textual.
-async function montarPaginaAlbum({ nick, registros, categoriaNumero = 1, conquistaId = null }) {
-  const chave = chavePagina({ nick, registros, categoriaNumero, conquistaId });
+async function montarPaginaAlbum({ nick, registros, categoriaNumero = 1 }) {
+  const chave = chavePagina({ nick, registros, categoriaNumero });
   if (cachePaginas.has(chave)) {
     const buffer = cachePaginas.get(chave);
     cachePaginas.delete(chave);
     cachePaginas.set(chave, buffer); // LRU: marca como recente
     return { buffer, chave, doCache: true };
   }
-  const svg = montarSvgPagina({ nick, registros, categoriaNumero, conquistaId });
+  const svg = montarSvgPagina({ nick, registros, categoriaNumero });
   const buffer = await sharp(Buffer.from(svg)).jpeg({ quality: 82 }).toBuffer();
   cachePaginas.set(chave, buffer);
   while (cachePaginas.size > CACHE_MAX) {

@@ -1,13 +1,16 @@
-// Tela do Mural de Conquistas na ficha do perfil: categorias com acesas
-// × apagadas, contador nas repetíveis e resumo ao selecionar. Efêmero,
-// como o resto do perfil. Visual no padrão da casa: dourado ÔMEGA,
-// moldura grega em texto (meandro) e barra de progresso.
+// Tela do Mural de Conquistas na ficha do perfil: a página do álbum é a
+// vitrine visual e, junto dela, o texto diz direto o que o membro já
+// cumpriu (nome + resumo + xN) e o que ainda falta — sem clicar em nada
+// para descobrir o que a conquista fala (decisão de Alex, 20/12/2026).
+// Efêmero, como o resto do perfil. Visual no padrão da casa: dourado
+// ÔMEGA, moldura grega em texto (meandro) e barra de progresso.
 
-const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const { CONQUISTAS, CATEGORIAS, conquistaPorId, conquistasDaCategoria } = require('./catalogo');
+const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
+const { CONQUISTAS, CATEGORIAS, conquistasDaCategoria } = require('./catalogo');
 
 const OURO_OMEGA = '#FFD700';
 const MEANDRO = '𖦏'.repeat(24);
+const LIMITE_DESCRICAO = 4096; // limite do embed do Discord
 
 function barraProgresso(acesas, total) {
   const pct = total ? Math.round((acesas / total) * 100) : 0;
@@ -15,52 +18,59 @@ function barraProgresso(acesas, total) {
   return `${'█'.repeat(cheios)}${'░'.repeat(20 - cheios)} ${acesas}/${total} (${pct}%)`;
 }
 
-function linhaConquista(def, registro) {
-  if (!registro) return `🔒 ~~${def.nome}~~`;
-  const contador = def.repetivel && Number(registro.contador) > 1 ? ` **x${registro.contador}**` : '';
-  return `✨ **${def.nome}**${contador}`;
+function seloRepetida(def, registro) {
+  return def.repetivel && registro ? ` **x${Number(registro.contador) || 1}**` : '';
 }
 
-// registros: Map conquistaId -> documento (contador, datas, evidência)
-const BOTOES_POR_SUBPAGINA = 8;
-
-function nomeCurtoBotao(nome) {
-  const limpo = String(nome || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
-  return limpo.length > 16 ? `${limpo.slice(0, 15).trimEnd()}…` : limpo;
+function linhaCumprida(def, registro) {
+  return `✨ **${def.nome}**${seloRepetida(def, registro)} — ${def.resumo}`;
 }
 
-function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conquistaId = null, subpagina = 0 }) {
+function linhaFalta(def, comResumo) {
+  return comResumo ? `🔒 ${def.nome} — ${def.resumo}` : `🔒 ${def.nome}`;
+}
+
+// Texto da página: cumpridas com resumo sempre; faltantes com resumo de
+// uma linha enquanto couber no limite do embed (na prática cabe em todas
+// as categorias; o corte é só rede de segurança).
+function montarTextoMural({ nick, registros, categoriaNumero = 1 }) {
   const acesas = CONQUISTAS.filter((c) => registros.has(c.id)).length;
-  const daCategoria = conquistasDaCategoria(categoriaNumero);
   const categoria = CATEGORIAS.find((c) => c.numero === Number(categoriaNumero)) || CATEGORIAS[0];
-  const acesasCategoria = daCategoria.filter((c) => registros.has(c.id)).length;
+  const daCategoria = conquistasDaCategoria(categoria.numero);
+  const cumpridas = daCategoria.filter((d) => registros.has(d.id));
+  const faltam = daCategoria.filter((d) => !registros.has(d.id));
 
+  const montar = (resumoFaltam) => [
+    MEANDRO,
+    `Ω **${acesas} de ${CONQUISTAS.length} conquistas acesas** na arena da ÔMEGA.`,
+    barraProgresso(acesas, CONQUISTAS.length),
+    '',
+    `**${categoria.numero}. ${categoria.nome}** — ${cumpridas.length}/${daCategoria.length} nesta página`,
+    '',
+    `**✨ Já cumpridas nesta página (${cumpridas.length})**`,
+    cumpridas.length
+      ? cumpridas.map((def) => linhaCumprida(def, registros.get(def.id))).join('\n')
+      : 'Nenhuma ainda — a primeira figurinha está logo ali.',
+    '',
+    `**🔒 Ainda faltam (${faltam.length})**`,
+    faltam.length
+      ? faltam.map((def) => linhaFalta(def, resumoFaltam)).join('\n')
+      : 'Página completa! 🏆',
+    MEANDRO
+  ].join('\n');
+
+  let texto = montar(true);
+  if (texto.length > LIMITE_DESCRICAO) texto = montar(false);
+  if (texto.length > LIMITE_DESCRICAO) texto = `${texto.slice(0, LIMITE_DESCRICAO - 1)}…`;
+  return texto;
+}
+
+function buildMuralView({ targetId, nick, registros, categoriaNumero = 1 }) {
   const embed = new EmbedBuilder()
     .setTitle(`🏛️ MURAL DE CONQUISTAS • ${String(nick || 'Jogador').toUpperCase()}`)
     .setColor(OURO_OMEGA)
-    .setDescription([
-      MEANDRO,
-      `Ω **${acesas} de ${CONQUISTAS.length} conquistas acesas** na arena da ÔMEGA.`,
-      barraProgresso(acesas, CONQUISTAS.length),
-      '',
-      `**${categoria.numero}. ${categoria.nome}** — ${acesasCategoria}/${daCategoria.length} acesas`,
-      daCategoria.map((def) => linhaConquista(def, registros.get(def.id))).join('\n'),
-      MEANDRO
-    ].join('\n'))
-    .setFooter({ text: 'ÔMEGA • toque num botão abaixo pra ver o resumo da conquista' });
-
-  const selecionada = conquistaId ? conquistaPorId(conquistaId) : null;
-  if (selecionada) {
-    const registro = registros.get(selecionada.id);
-    const quando = registro?.primeiraVezEm
-      ? `\nAcendeu em <t:${Math.floor(new Date(registro.primeiraVezEm).getTime() / 1000)}:d>`
-        + (selecionada.repetivel && Number(registro.contador) > 1 ? ` · **x${registro.contador}** no total` : '')
-      : '\nAinda apagada — o caminho está aí em cima.';
-    embed.addFields({
-      name: `${registro ? '✨' : '🔒'} ${selecionada.nome}`,
-      value: `${selecionada.resumo}${quando}`.slice(0, 1024)
-    });
-  }
+    .setDescription(montarTextoMural({ nick, registros, categoriaNumero }))
+    .setFooter({ text: 'ÔMEGA • troque a categoria abaixo para virar a página do álbum' });
 
   const selectCategoria = new StringSelectMenuBuilder()
     .setCustomId(`select_mural_categoria_${targetId}`)
@@ -76,44 +86,12 @@ function buildMuralView({ targetId, nick, registros, categoriaNumero = 1, conqui
       };
     }));
 
-  // Botões diretos por conquista (1 toque = resumo), sem dropdown.
-  // 8 por subpágina em 2 fileiras de 4: com o seletor de categoria, a
-  // paginação (quando a categoria passa de 8) e as abas do perfil,
-  // a tela fecha em no máximo 5 rows, o limite do Discord.
-  const totalSubpaginas = Math.max(1, Math.ceil(daCategoria.length / BOTOES_POR_SUBPAGINA));
-  const sub = Math.min(Math.max(0, Number(subpagina) || 0), totalSubpaginas - 1);
-  const visiveis = daCategoria.slice(sub * BOTOES_POR_SUBPAGINA, (sub + 1) * BOTOES_POR_SUBPAGINA);
-  const botoes = visiveis.map((def) => new ButtonBuilder()
-    .setCustomId(`btn_mural_conquista_${targetId}_${def.id}`)
-    .setLabel(`${String(def.numero).padStart(2, '0')} ${registros.has(def.id) ? '✨' : '🔒'} ${nomeCurtoBotao(def.nome)}`)
-    .setStyle(def.id === conquistaId
-      ? ButtonStyle.Primary
-      : (registros.has(def.id) ? ButtonStyle.Success : ButtonStyle.Secondary)));
-  const linhasBotoes = [];
-  for (let i = 0; i < botoes.length; i += 4) {
-    linhasBotoes.push(new ActionRowBuilder().addComponents(botoes.slice(i, i + 4)));
-  }
-  if (totalSubpaginas > 1) {
-    linhasBotoes.push(new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`btn_mural_pagina_${targetId}_${categoria.numero}_${Math.max(0, sub - 1)}`)
-        .setLabel('◀ Anteriores').setStyle(ButtonStyle.Secondary).setDisabled(sub === 0),
-      new ButtonBuilder()
-        .setCustomId(`btn_mural_pagina_info_${targetId}`)
-        .setLabel(`Conquistas ${sub + 1}/${totalSubpaginas}`).setStyle(ButtonStyle.Secondary).setDisabled(true),
-      new ButtonBuilder()
-        .setCustomId(`btn_mural_pagina_${targetId}_${categoria.numero}_${Math.min(totalSubpaginas - 1, sub + 1)}`)
-        .setLabel('Próximas ▶').setStyle(ButtonStyle.Secondary).setDisabled(sub === totalSubpaginas - 1)
-    ));
-  }
-
+  // Sem botões de conquista: só o seletor de categoria (as abas do
+  // perfil entram depois, na interação).
   return {
     embeds: [embed],
-    components: [
-      new ActionRowBuilder().addComponents(selectCategoria),
-      ...linhasBotoes
-    ]
+    components: [new ActionRowBuilder().addComponents(selectCategoria)]
   };
 }
 
-module.exports = { buildMuralView, barraProgresso, linhaConquista, BOTOES_POR_SUBPAGINA };
+module.exports = { buildMuralView, montarTextoMural, barraProgresso };

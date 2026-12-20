@@ -1,5 +1,6 @@
-// Interações do Mural de Conquistas: aba na ficha do perfil e selects de
-// categoria/conquista. Ao abrir, faz o catch-up das automáticas fáceis
+// Interações do Mural de Conquistas: aba na ficha do perfil e seletor de
+// categoria (página do álbum + texto das cumpridas/faltantes trocam
+// juntos, sem clique por conquista). Ao abrir, faz o catch-up das automáticas fáceis
 // (ficha completa, títulos/edições do histórico, anos de casa, booster) e
 // migra o campo legado `selos`. Tudo efêmero, como o resto do perfil.
 
@@ -45,7 +46,7 @@ async function catchUpAutomatico(interaction, targetId, perfil, membro) {
   }
 }
 
-async function renderizarMural(interaction, targetId, { categoriaNumero = 1, conquistaId = null, subpagina = 0 } = {}) {
+async function renderizarMural(interaction, targetId, { categoriaNumero = 1 } = {}) {
   // A página do álbum é imagem montada na hora: defere antes para nunca
   // estourar o prazo da interação (followUp/update efêmero depois).
   if (!interaction.deferred && !interaction.replied) {
@@ -60,9 +61,7 @@ async function renderizarMural(interaction, targetId, { categoriaNumero = 1, con
     targetId,
     nick: obterNomeExibicao(perfil, membro),
     registros,
-    categoriaNumero,
-    conquistaId,
-    subpagina
+    categoriaNumero
   });
   const components = compactarLinhasComponentes([
     ...view.components,
@@ -70,21 +69,11 @@ async function renderizarMural(interaction, targetId, { categoriaNumero = 1, con
   ]);
   try {
     const pagina = await montarPaginaAlbum({
-      nick: obterNomeExibicao(perfil, membro), registros, categoriaNumero, conquistaId
+      nick: obterNomeExibicao(perfil, membro), registros, categoriaNumero
     });
-    // Resumo também no texto do embed (acima da imagem): a faixa na
-    // página e este texto dizem a mesma coisa, legível no celular.
-    const { conquistaPorId } = require('./catalogo');
-    const selecionada = conquistaId ? conquistaPorId(conquistaId) : null;
-    const registroSel = selecionada ? registros.get(selecionada.id) : null;
-    const descricao = selecionada
-      ? `**${registroSel ? '✨' : '🔒'} ${selecionada.nome}**`
-        + (selecionada.repetivel && registroSel ? ` · **x${Number(registroSel.contador) || 1}** no total` : '')
-        + `\n${selecionada.resumo}`
-      : '🏛️ Sua página do álbum — escolha a categoria e toque numa conquista pra ver o resumo.';
-    const embed = view.embeds[0]
-      .setDescription(descricao)
-      .setImage('attachment://album-conquistas.jpg');
+    // A descrição do embed já é o texto da página (cumpridas com resumo
+    // + faltantes); a imagem do álbum é a vitrine logo abaixo dela.
+    const embed = view.embeds[0].setImage('attachment://album-conquistas.jpg');
     return responderEfemero(interaction, {
       content: '',
       embeds: [embed],
@@ -109,48 +98,23 @@ async function onSelectMuralCategoria(interaction) {
   return renderizarMural(interaction, targetId, { categoriaNumero: Number(interaction.values[0]) || 1 });
 }
 
-async function onSelectMuralConquista(interaction) {
-  const targetId = interaction.customId.replace(/^select_mural_conquista_/, '');
+// Legado: telas antigas com botão/dropdown de conquista só reabrem a
+// página da categoria — não há mais resumo clicável.
+async function onLegadoMuralConquista(interaction) {
+  const resto = interaction.customId.replace(/^(btn_mural_conquista_|btn_mural_pagina_|select_mural_conquista_)/, '');
+  const targetId = resto.split('_')[0];
   const { conquistaPorId } = require('./catalogo');
-  const def = conquistaPorId(interaction.values[0]);
-  return renderizarMural(interaction, targetId, {
-    categoriaNumero: def?.categoriaNumero || 1,
-    conquistaId: def?.id || null
-  });
-}
-
-async function onBotaoMuralConquista(interaction) {
-  const resto = interaction.customId.replace(/^btn_mural_conquista_/, '');
-  const sep = resto.indexOf('_');
-  const targetId = resto.slice(0, sep);
-  const { conquistaPorId, conquistasDaCategoria } = require('./catalogo');
-  const { BOTOES_POR_SUBPAGINA } = require('./mural');
-  const def = conquistaPorId(resto.slice(sep + 1));
-  if (!def) return renderizarMural(interaction, targetId);
-  const indice = conquistasDaCategoria(def.categoriaNumero).findIndex((c) => c.id === def.id);
-  return renderizarMural(interaction, targetId, {
-    categoriaNumero: def.categoriaNumero,
-    conquistaId: def.id,
-    subpagina: Math.floor(Math.max(0, indice) / BOTOES_POR_SUBPAGINA)
-  });
-}
-
-async function onBotaoMuralPagina(interaction) {
-  const partes = interaction.customId.replace(/^btn_mural_pagina_/, '').split('_');
-  const subpagina = Number(partes.pop()) || 0;
-  const categoriaNumero = Number(partes.pop()) || 1;
-  const targetId = partes.join('_');
-  // Trocar de subpágina limpa a seleção: resumo some até o próximo toque.
-  return renderizarMural(interaction, targetId, { categoriaNumero, subpagina });
+  const def = conquistaPorId(resto.slice(targetId.length + 1)) || conquistaPorId(interaction.values?.[0]);
+  return renderizarMural(interaction, targetId, { categoriaNumero: def?.categoriaNumero || 1 });
 }
 
 function register(registry) {
   registry.button(/^btn_aba_perfil_mural_/, onAbaMural);
-  registry.button(/^btn_mural_conquista_/, onBotaoMuralConquista);
-  registry.button(/^btn_mural_pagina_\d/, onBotaoMuralPagina);
+  registry.button(/^btn_mural_conquista_/, onLegadoMuralConquista);
+  registry.button(/^btn_mural_pagina_\d/, onLegadoMuralConquista);
   registry.select(/^select_mural_categoria_/, onSelectMuralCategoria);
   // Legado: telas antigas com dropdown de conquista continuam respondendo.
-  registry.select(/^select_mural_conquista_/, onSelectMuralConquista);
+  registry.select(/^select_mural_conquista_/, onLegadoMuralConquista);
 }
 
 module.exports = { register, renderizarMural, onAbaMural };
