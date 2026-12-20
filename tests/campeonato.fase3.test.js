@@ -131,10 +131,10 @@ test('painel de inscrição resume vagas e oferece apenas as duas ações princi
     }, 3);
     assert.match(painel.embeds[0].title, /Ômega Champion #42/);
     assert.match(painel.embeds[0].fields[1].value, /3\/8/);
-    assert.equal(painel.components[0].length, 2);
-    assert.deepEqual(painel.components[0].map((botao) => botao.label), [
-      'Inscrever meu time',
-      'Pedir inscrição manual'
+    assert.deepEqual(painel.components.flat().map((botao) => botao.label), [
+      'Inscrever Time',
+      'Inscrever Externo',
+      'Inscrição Individual'
     ]);
   });
 });
@@ -598,7 +598,7 @@ test('publicarPaineisCampeonato publica os painéis e registra suas mensagens', 
     assert.deepEqual(resultado, { inscricoes: true, organizador: true, avisos: true });
     assert.equal(canais.get('inscricoes-id').mensagens.length, 1);
     assert.ok(canais.get('inscricoes-id').mensagens[0].components[0].components
-      .some((component) => component.data.custom_id === 'btn_camp_inscrever_time'));
+      .some((component) => component.data.custom_id.startsWith('btn_camp_inscrever')));
     assert.equal(canais.get('organizador-id').mensagens.length, 1);
     assert.equal(canais.get('organizador-id').mensagens[0].embeds.length, 3);
     assert.ok(canais.get('organizador-id').mensagens[0].components

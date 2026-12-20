@@ -240,9 +240,9 @@ test('handlers do módulo campeonato registrados', async (t) => {
       const interactions = require('../src/features/campeonato/interactions');
       const r = new InteractionRegistry();
       interactions.register(r);
-      assert.equal(r.buttons.length, 76);
+      assert.equal(r.buttons.length, 85);
       assert.equal(r.selects.length, 27);
-      assert.equal(r.modals.length, 15);
+      assert.equal(r.modals.length, 20);
     });
   });
 });
@@ -252,25 +252,27 @@ test('painel de inscrição', async (t) => {
     comEnv({}, () => {
       const { embedPainelInscricao, toActionRows } = require('../src/features/campeonato/embeds');
       const painel = embedPainelInscricao({
+        _id: '507f1f77bcf86cd799439011',
         nome: 'Omega #42',
         rank: 'ouro',
         modo: '3v3',
-        tipoDupla: 'SORTEADA'
+        tipoDupla: 'SORTEADA',
+        status: 'INSCRICOES_ABERTAS'
       }, 0);
       const payload = toActionRows(painel.components).map((row) => row.toJSON());
-      assert.equal(payload[0].components[0].custom_id, 'btn_camp_inscrever_time');
-      assert.equal(payload[0].components[0].label, 'Inscrever meu time');
-      assert.equal(payload[0].components[1].custom_id, 'btn_camp_inscricao_manual');
+      assert.equal(payload[0].components[0].custom_id, 'btn_camp_inscrever_time_dc_3v3_507f1f77bcf86cd799439011');
+      assert.equal(payload[0].components[0].label, 'Inscrever Time (Discord)');
+      assert.equal(payload[1].components[0].custom_id, 'btn_camp_inscrever_externo_3v3_507f1f77bcf86cd799439011');
       assert.equal(payload[0].components.some((component) => component.custom_id === 'btn_camp_selecionar_capitao'), false);
     });
   });
   await t.test('mostra inscrição direta no modo duelos', () => {
     comEnv({}, () => {
       const { embedPainelInscricao, toActionRows } = require('../src/features/campeonato/embeds');
-      const painel = embedPainelInscricao({ nome: 'Duelo', rank: 'ouro', modo: '1v1' }, 0);
+      const painel = embedPainelInscricao({ _id: '507f1f77bcf86cd799439011', nome: 'Duelo', rank: 'ouro', modo: '1v1', status: 'INSCRICOES_ABERTAS' }, 0);
       const componentes = toActionRows(painel.components).flatMap((row) => row.toJSON().components);
-      assert.equal(componentes[0].custom_id, 'btn_camp_inscrever_se');
-      assert.equal(componentes.some((component) => component.custom_id === 'btn_camp_inscrever_time'), false);
+      assert.equal(componentes[0].custom_id, 'btn_camp_inscrever_1v1_507f1f77bcf86cd799439011');
+      assert.equal(componentes.some((component) => component.custom_id.startsWith('btn_camp_inscrever_time')), false);
     });
   });
 });

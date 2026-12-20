@@ -247,7 +247,7 @@ async function criarCanaisFases(guild, campeonato, formato, totalTimes, partidas
     }) : null;
     if (!canal) {
       canal = await guild.channels.create({
-        name: `${fase.key === 'losers' ? '💀' : fase.key === 'final' ? '🝆' : '⚔︝'}・${fase.nome}`.slice(0, 100),
+        name: `${fase.key === 'losers' ? '💀' : fase.key === 'final' ? '🝆' : '⚔️'}・${fase.nome}`.slice(0, 100),
         type: ChannelType.GuildText,
         ...(campeonato.categoriaId ? { parent: campeonato.categoriaId } : {}),
         permissionOverwrites: permissoes,
@@ -271,7 +271,7 @@ async function criarCanaisFases(guild, campeonato, formato, totalTimes, partidas
     if (!mensagem) {
       mensagem = await canal.send({
         embeds: [{
-          title: `⚔︝ ${{ quartas: 'Quartas de final', semis: 'Semifinais', final: 'Final', groups: 'Fase de grupos', winners: 'Winners', losers: 'Losers', 'round-robin': 'Round robin', classificatorias: 'Classificatórias' }[fase.key] || fase.nome}`,
+          title: `⚔️ ${{ quartas: 'Quartas de final', semis: 'Semifinais', final: 'Final', groups: 'Fase de grupos', winners: 'Winners', losers: 'Losers', 'round-robin': 'Round robin', classificatorias: 'Classificatórias' }[fase.key] || fase.nome}`,
           description: 'As partidas desta fase serão publicadas aqui. Use **Ver bracket** para consultar a árvore atualizada.',
           color: 0x5865F2
         }],
@@ -301,7 +301,7 @@ function statusPartidaParaMensagem(partida) {
     AGUARDANDO_CHECKIN: '❳ Aguardando check-in',
     AGUARDANDO_PLACAR: '🎮 Em andamento',
     AGUARDANDO_VALIDACAO: '🧾 Aguardando validação do placar',
-    EM_DISPUTA_ORGANIZADOR: '⚖︝ Em análise da organização',
+    EM_DISPUTA_ORGANIZADOR: '⚖️ Em análise da organização',
     FINALIZADA: '🝆 Finalizada',
     CANCELADA: '❌ Cancelada',
     WO: '🚫 Finalizada por W.O.'
@@ -573,13 +573,12 @@ async function publicarPainelInscricao(canal, campeonato) {
       { $set: { painelInscricaoMessageId: mensagem.id } }
     );
   }
-  const idsEsperados = Number(campeonato.maxJogadoresPorTime) <= 1
-    ? ['btn_camp_inscrever_se']
-    : ['btn_camp_inscrever_time'];
+  // Botões atuais levam modo + ID do campeonato no custom_id
+  // (ex.: btn_camp_inscrever_time_dc_3v3_<id>); valida pelo prefixo.
   const temBotao = mensagem.components?.some((linha) =>
-    linha.components?.some((componente) => idsEsperados.includes(componente.customId))
+    linha.components?.some((componente) => String(componente.customId || '').startsWith('btn_camp_inscrever'))
   );
-  if (!temBotao) throw new Error(`O Discord criou o painel sem o botão de inscrição esperado (${idsEsperados.join(', ')}).`);
+  if (!temBotao) throw new Error('O Discord criou o painel sem botão de inscrição (prefixo btn_camp_inscrever).');
   return mensagem;
 }
 
@@ -828,11 +827,11 @@ function buildConfigPanel(userId, configOverride) {
     ? [
       {
         name: '📋 Resumo do campeonato',
-        value: `**${cfg.nome}**\n📅 ${dataInicio} às ${cfg.horarioInicio} · inscrições até ${dataLimite}\n⚔︝ ${getModoLabel(cfg.modo)} · 🝅 ${nomeRanks.join(', ')} (${nomeRanks.length})`,
+        value: `**${cfg.nome}**\n📅 ${dataInicio} às ${cfg.horarioInicio} · inscrições até ${dataLimite}\n⚔️ ${getModoLabel(cfg.modo)} · 🝅 ${nomeRanks.join(', ')} (${nomeRanks.length})`,
         inline: true
       },
       {
-        name: '⚙︝ Formato e limite',
+        name: '⚙️ Formato e limite',
         value: [
           cfg.baseadoEmInscricoes === false
             ? `👥 ${cfg.limiteInscricoes ? `${cfg.limiteInscricoes} times` : 'Defina o limite'}`
@@ -849,7 +848,7 @@ function buildConfigPanel(userId, configOverride) {
     'Selecione as opções abaixo. Ranks pode ter múltipla escolha.' +
     (nomeRanks.length ? `\n\nRanks: ${nomeRanks.join(', ')} (${nomeRanks.length})` : '');
   const embed = {
-    title: avancado ? '⚙︝ Configurar campeonato — Etapa 2/2' : '⚙︝ Configurar Campeonato — Etapa 1/2',
+    title: avancado ? '⚙️ Configurar campeonato — Etapa 2/2' : '⚙️ Configurar Campeonato — Etapa 1/2',
     description: avancado
       ? `◝┝┝┝┝┝┝┝┝◝  **Etapa 2 de 2**\n**${cfg.nome}** · ${dataInicio} às ${cfg.horarioInicio} · inscrições até ${dataLimite}\nRevise o resumo e escolha formato e limite.${cfg.descricao ? `\n\n_${cfg.descricao}_` : ''}`
       : descricaoEtapaUm,
@@ -861,10 +860,10 @@ function buildConfigPanel(userId, configOverride) {
   const componentes = [];
   if (!avancado) {
     const modos = [
-      { value: 'duelos', modo: '1v1', label: 'Duelos (x1)', emoji: '⚔︝', description: '1v1' },
+      { value: 'duelos', modo: '1v1', label: 'Duelos (x1)', emoji: '⚔️', description: '1v1' },
       { value: 'duplas', modo: '2v2', label: 'Duplas (x2)', emoji: '👥', description: '2v2' },
-      { value: 'squad', modo: '4v4', label: 'Esquadrões (x4)', emoji: '🛡︝', description: '4v4' },
-      { value: '3v3', modo: '3v3', label: 'Triplas (x3)', emoji: '⚔︝', description: '3v3' },
+      { value: 'squad', modo: '4v4', label: 'Esquadrões (x4)', emoji: '🛡️', description: '4v4' },
+      { value: '3v3', modo: '3v3', label: 'Triplas (x3)', emoji: '⚔️', description: '3v3' },
       { value: '6v6', modo: '6v6', label: 'Sextetos (x6)', emoji: '👥', description: '6v6' },
       { value: '8v8', modo: '8v8', label: 'Octetos (x8)', emoji: '👥', description: '8v8' },
       { value: '10v10', modo: '10v10', label: '10 jogadores', emoji: '👥', description: '10v10' },
@@ -872,7 +871,7 @@ function buildConfigPanel(userId, configOverride) {
     ];
     const selectModo = new StringSelectMenuBuilder()
       .setCustomId('modo_jogo')
-      .setPlaceholder('⚔︝ Escolha o modo de jogo')
+      .setPlaceholder('⚔️ Escolha o modo de jogo')
       .setMinValues(1)
       .setMaxValues(1)
       .addOptions(modos.map(({ value, modo, label, emoji, description }) => ({
@@ -897,7 +896,7 @@ function buildConfigPanel(userId, configOverride) {
       })));
     const selectSimultaneo = new StringSelectMenuBuilder()
       .setCustomId('simultaneidade')
-      .setPlaceholder('❱︝ Partidas simultâneas ou sequenciais?')
+      .setPlaceholder('❱️ Partidas simultâneas ou sequenciais?')
       .setMinValues(1)
       .setMaxValues(1)
       .addOptions([
@@ -924,7 +923,7 @@ function buildConfigPanel(userId, configOverride) {
         .setCustomId('continuar_etapa1')
         .setLabel('Continuar →')
         .setStyle(ButtonStyle.Primary)
-        .setEmoji('➡︝')
+        .setEmoji('➡️')
         .setDisabled(!cfg.modo || !cfg.ranksSelecionados?.length || typeof cfg.baseadoEmInscricoes !== 'boolean'),
       new ButtonBuilder()
         .setCustomId('cancelar_camp')
@@ -1231,7 +1230,7 @@ async function onModalSimultaneo(interaction) {
   await interaction.update({
     content: 'Escolha a duração do campeonato:',
     embeds: [{
-      title: '❱︝ Prévia — 3h (padrão)',
+      title: '❱️ Prévia — 3h (padrão)',
       description: preview3h.descricao,
       color: 0xFF6B00
     }],
@@ -2078,7 +2077,7 @@ async function onSelectExcluirCampeonato(interaction) {
   const chave = `${interaction.user.id}:${Date.now()}`;
   selecoesExclusao.set(chave, campeonatosSelecionados);
   return interaction.update({
-    content: `⚠︝ ${campeonatosSelecionados.length} campeonato(s) selecionado(s). Esta ação é definitiva e remove canais, partidas e inscrições. Confirma?`,
+    content: `⚠️ ${campeonatosSelecionados.length} campeonato(s) selecionado(s). Esta ação é definitiva e remove canais, partidas e inscrições. Confirma?`,
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`btn_confirmar_exclusao_${chave}`).setLabel('Excluir definitivamente').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId(`btn_cancelar_exclusao_${chave}`).setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
@@ -2725,7 +2724,7 @@ async function aplicarSelecaoRanksEvento(interaction, eventoId, ranks, aviso) {
         : null;
       if (!canalAvisos?.isTextBased?.()) throw new Error(`Canal de avisos não encontrado para o rank ${rank}.`);
       await canalAvisos.send({
-        content: `⚠︝ **Atualização de ranks do evento ${evento.nome}**\n${String(aviso).trim()}`
+        content: `⚠️ **Atualização de ranks do evento ${evento.nome}**\n${String(aviso).trim()}`
       });
     }
   }
@@ -2738,7 +2737,7 @@ async function aplicarSelecaoRanksEvento(interaction, eventoId, ranks, aviso) {
       : null;
     if (!canalAvisos?.isTextBased?.()) throw new Error(`Canal de avisos não encontrado para o rank ${rank}.`);
     await canalAvisos.send({
-      content: `⚠︝ **Atualização de ranks do evento ${evento.nome}**\n${String(aviso).trim()}`
+      content: `⚠️ **Atualização de ranks do evento ${evento.nome}**\n${String(aviso).trim()}`
     });
     const canaisDoCampeonato = [
       ...['inscricoes', 'partidas', 'prints', 'organizador', 'avisos']
@@ -2976,7 +2975,7 @@ async function onDefinirFormatoSelect(interaction) {
   // Add warning if format change would require bracket regeneration
   let content = `✅ Formato definido: **${formato.toUpperCase()}** para **${campeonato.nome}**.`;
   if (bracketExiste && podeMudarFormato) {
-    content += '\n⚠︝ Formato alterado — gere o bracket novamente para aplicar.';
+    content += '\n⚠️ Formato alterado — gere o bracket novamente para aplicar.';
   } else if (partidas.length > 0) {
     content += '\n🔒 Partidas já decididas — formato travado até reset.';
   }
@@ -3013,7 +3012,7 @@ async function onBotaoGerarBracket(interaction) {
   if (existing) {
     if (existing.bracketMeta?.canalFase) {
       return interaction.reply({
-        content: '⚠︝ A chave já foi gerada. Você pode tentar novamente para concluir ou atualizar a publicação das partidas.',
+        content: '⚠️ A chave já foi gerada. Você pode tentar novamente para concluir ou atualizar a publicação das partidas.',
         components: toActionRows([{
           type: 2,
           style: 3,
@@ -3024,7 +3023,7 @@ async function onBotaoGerarBracket(interaction) {
       });
     }
     return interaction.reply({ 
-      content: '⚠︝ Já existem partidas neste campeonato. Use o painel de gestão para limpar antes de gerar outra chave.',
+      content: '⚠️ Já existem partidas neste campeonato. Use o painel de gestão para limpar antes de gerar outra chave.',
       flags: 64 
     });
   }
@@ -3176,7 +3175,7 @@ async function onBotaoAdversarioFaltou(interaction) {
   const chave = `${interaction.user.id}:${partidaId}`;
   wosPendentes.set(chave, { partidaId, timeId: time ? time._id : null });
   return interaction.reply({
-    content: '⚠︝ Confirme que o adversário não compareceu. O W.O. será registrado para o seu time.',
+    content: '⚠️ Confirme que o adversário não compareceu. O W.O. será registrado para o seu time.',
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`btn_confirmar_wo_${partidaId}`).setLabel('Confirmar W.O.').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId(`btn_negar_wo_${partidaId}`).setLabel('Negar').setStyle(ButtonStyle.Secondary)
@@ -3573,7 +3572,7 @@ async function onExcluirCampeonatoPanel(interaction) {
     return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   }
   return interaction.reply({
-    content: '⚠︝ Tem certeza que deseja excluir este campeonato? Esta ação é definitiva e remove canais, partidas e inscrições.',
+    content: '⚠️ Tem certeza que deseja excluir este campeonato? Esta ação é definitiva e remove canais, partidas e inscrições.',
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`btn_confirmar_excluir_campeonato_${cid}`).setLabel('Excluir definitivamente').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId(`btn_cancelar_excluir_campeonato_${cid}`).setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
@@ -3824,7 +3823,7 @@ async function onPainelOrganizadorTab(interaction) {
       const adminEmbed = embedPainelAdmin(campeonato);
       const components = campeonato.status === 'CANCELADO'
         ? [[
-            { type: 2, style: 1, label: '♻︝ Reabrir', custom_id: 'btn_camp_reabrir_' + campeonato._id, emoji: { name: '♻︝' } }
+            { type: 2, style: 1, label: '♻️ Reabrir', custom_id: 'btn_camp_reabrir_' + campeonato._id, emoji: { name: '♻️' } }
           ]]
         : adminEmbed.components;
       return atualizarPainelOrganizador(interaction, campeonato, 'gestao', {
@@ -4008,7 +4007,7 @@ async function onSelectTimeAcao(interaction) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_camp_excluir_time_${campeonatoId}_${timeId}`)
-        .setLabel('🗑︝ Excluir Time')
+        .setLabel('🗑️ Excluir Time')
         .setStyle(ButtonStyle.Danger)
     ),
     new ActionRowBuilder().addComponents(
@@ -4277,7 +4276,7 @@ function buildRanksScreen(userId) {
   const cfg = configPainel.get(`camp:config:${userId}`);
   const selecionados = cfg?.ranksSelecionados || [];
   const linhas = config.ranks
-    .map((r) => `${selecionados.includes(r.key) ? '✅' : '▫︝'} ${r.emoji} ${r.label}`)
+    .map((r) => `${selecionados.includes(r.key) ? '✅' : '▫️'} ${r.emoji} ${r.label}`)
     .join('\n');
   const botoesRanks = config.ranks.map((r) => ({
     type: 2,
@@ -4288,7 +4287,7 @@ function buildRanksScreen(userId) {
   }));
   const linhaConfirmar = [
     { type: 2, style: 3, label: `✅ Confirmar (${selecionados.length})`, custom_id: 'btn_config_rank_confirmar', disabled: selecionados.length === 0 },
-    { type: 2, style: 4, label: 'Voltar', emoji: { name: '⬅︝' }, custom_id: 'btn_config_rank_voltar' }
+    { type: 2, style: 4, label: 'Voltar', emoji: { name: '⬅️' }, custom_id: 'btn_config_rank_voltar' }
   ];
   return {
     content: `Selecione os ranks que o campeonato terá (pode escolher mais de um — cada rank selecionado vira um campeonato separado):\n\n${linhas}`,
@@ -4372,7 +4371,7 @@ async function onConfigEntrada(interaction) {
   const buttons = [
     { type: 2, style: 3, label: 'Times ilimitados', emoji: { name: '📝' }, custom_id: 'btn_config_entrada_aberta' },
     { type: 2, style: 2, label: 'Definir limite de times', emoji: { name: '🔧' }, custom_id: 'btn_config_entrada_manual' },
-    { type: 2, style: 4, label: 'Voltar', emoji: { name: '⬅︝' }, custom_id: 'btn_config_entrada_voltar' }
+    { type: 2, style: 4, label: 'Voltar', emoji: { name: '⬅️' }, custom_id: 'btn_config_entrada_voltar' }
   ];
 
   return diagUpdate('onConfigEntrada', t0, interaction, {
@@ -4538,16 +4537,16 @@ async function onConfigCriar(interaction) {
         falhou: !publicados.inscricoes || !publicados.organizador || !publicados.avisos,
         texto: [
           `**${campeonato.rank.toUpperCase()}**`,
-          `Inscrições: ${campeonato.canais?.inscricoes ? `<#${campeonato.canais.inscricoes}>` : 'canal indisponível'} ${publicados.inscricoes ? '✅' : '⚠︝ painel não publicado'}`,
-          `Organizador: ${campeonato.canais?.organizador ? `<#${campeonato.canais.organizador}>` : 'canal indisponível'} ${publicados.organizador ? '✅' : '⚠︝ painel não publicado'}`,
-          `Avisos: ${publicados.avisos ? '✅' : '⚠︝ aviso não publicado'}`
+          `Inscrições: ${campeonato.canais?.inscricoes ? `<#${campeonato.canais.inscricoes}>` : 'canal indisponível'} ${publicados.inscricoes ? '✅' : '⚠️ painel não publicado'}`,
+          `Organizador: ${campeonato.canais?.organizador ? `<#${campeonato.canais.organizador}>` : 'canal indisponível'} ${publicados.organizador ? '✅' : '⚠️ painel não publicado'}`,
+          `Avisos: ${publicados.avisos ? '✅' : '⚠️ aviso não publicado'}`
         ].join(' | ')
       });
     }
 
     const falhaPublicacao = statusPaineis.some((status) => status.falhou);
     return interaction.editReply({
-      content: `${falhaPublicacao ? '⚠︝' : '✅'} Evento **${cfg.nome}** criado${falhaPublicacao ? ', mas houve falha ao publicar algum painel ou aviso' : ' com os painéis publicados'}.\n\n${statusPaineis.map((status) => status.texto).join('\n')}`,
+      content: `${falhaPublicacao ? '⚠️' : '✅'} Evento **${cfg.nome}** criado${falhaPublicacao ? ', mas houve falha ao publicar algum painel ou aviso' : ' com os painéis publicados'}.\n\n${statusPaineis.map((status) => status.texto).join('\n')}`,
       embeds: [],
       components: []
     });

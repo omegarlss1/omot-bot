@@ -270,9 +270,9 @@ test('handlers da Fase 1C registrados', async (t) => {
       const interactions = require('../src/features/campeonato/interactions');
       const r = new InteractionRegistry();
       interactions.register(r);
-      assert.equal(r.buttons.length, 76);
+      assert.equal(r.buttons.length, 85);
       assert.equal(r.selects.length, 27);
-      assert.equal(r.modals.length, 15);
+      assert.equal(r.modals.length, 20);
     });
   });
   await t.test('regex btn_camp_formato_ aceita todos os formatos e ObjectId de 24 chars hex', () => {
