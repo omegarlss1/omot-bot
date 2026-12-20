@@ -4,6 +4,8 @@ const jogadorSchema = new mongoose.Schema({
   userId: { type: String, required: true },
   rankSnapshot: { type: String, required: true },
   nickSnapshot: { type: String, required: true },
+  nome: { type: String, default: null },
+  inscritoPorDiscordId: { type: String, default: null },
   isSubstituto: { type: Boolean, default: false },
   isCapitao: { type: Boolean, default: false },
   partidasJogadas: { type: Number, default: 0 },

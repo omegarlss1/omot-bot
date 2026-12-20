@@ -23,6 +23,9 @@ async function notificarCampeao({ campeonatoId, vencedor, pódio = [], executado
   if (!vencedor?.capitaoId) {
     throw new NotificacaoError('Vencedor sem capitão.', 'VENCEDOR_SEM_CAPITAO');
   }
+  if (String(vencedor.capitaoId).startsWith('MANUAL_WHATSAPP_')) {
+    return { ok: false, motivo: 'CAPITAO_MANUAL_SEM_DISCORD' };
+  }
   const client = _client();
   if (!client) {
     return { ok: false, motivo: 'CLIENT_INDISPONIVEL' };

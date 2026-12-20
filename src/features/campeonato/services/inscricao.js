@@ -406,6 +406,74 @@ async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, te
   return { time, jogador, pendenteRevisao, formacaoCompleta: (time.jogadores || []).filter((j) => !j.isSubstituto).length >= jogadoresPorTime };
 }
 
+async function inscreverTimeManual({ guild, campeonato, nome, jogadores, solicitanteId }) {
+  if (!campeonato) throw new InscricaoError('Campeonato não encontrado.', 'INSCRICAO_CAMP_NAO_ENCONTRADO');
+  if (campeonato.status !== 'INSCRICOES_ABERTAS') throw new InscricaoError('Inscrições não estão abertas.', 'INSCRICAO_FECHADAS');
+  const esperado = Number(campeonato.maxJogadoresPorTime) || 1;
+  if (!Array.isArray(jogadores) || jogadores.length !== esperado) {
+    throw new InscricaoError(`Este modo exige exatamente ${esperado} jogador(es) por time.`, 'INSCRICAO_FORMACAO_INVALIDA');
+  }
+  const existentes = await Time.find({ campeonatoId: campeonato._id }).lean();
+  const montados = jogadores.map((entrada, indice) => {
+    const nick = String(entrada.nickSnapshot || entrada.nick || '').trim().slice(0, 20);
+    const contato = String(entrada.contato || '').trim();
+    const discordId = contato.match(/(\d{17,20})/)?.[1] && !/^\+?[\d\s()-]+$/.test(contato.replace(/<@!?(\d+)>/, '$1'))
+      ? contato.match(/(\d{17,20})/)[1]
+      : (contato.match(/^<@!?(\d{17,20})>$/)?.[1] || null);
+    const telefone = contato.replace(/\D/g, '');
+    if (!nick) throw new InscricaoError('Informe o nick de todos os jogadores.', 'INSCRICAO_MANUAL_INVALIDA');
+    if (discordId) {
+      return {
+        userId: discordId, rankSnapshot: campeonato.rank, nickSnapshot: nick,
+        isSubstituto: false, isCapitao: indice === 0, partidasJogadas: 0,
+        origem: 'DISCORD', telefone: null, inscritoPorDiscordId: solicitanteId || null
+      };
+    }
+    if (telefone.length >= 10 && telefone.length <= 13) {
+      return {
+        userId: `MANUAL_WHATSAPP_${telefone}`, rankSnapshot: campeonato.rank, nickSnapshot: nick,
+        nome: nick, isSubstituto: false, isCapitao: indice === 0, partidasJogadas: 0,
+        origem: 'WHATSAPP', telefone, inscritoPorDiscordId: solicitanteId || null,
+        procuracaoResponsavelId: solicitanteId || null
+      };
+    }
+    throw new InscricaoError(
+      `Contato de ${nick} inválido: informe WhatsApp com DDD ou menção/ID do Discord.`,
+      'INSCRICAO_CONTATO_INVALIDO'
+    );
+  });
+  if (new Set(montados.map((j) => j.userId)).size !== montados.length) {
+    throw new InscricaoError('Jogadores repetidos no mesmo time.', 'INSCRICAO_DUPLICADA');
+  }
+  let pendenteRevisao = false;
+  for (const jogador of montados) {
+    const dup = detectarDuplicidadeManual(existentes, { telefone: jogador.telefone, nick: jogador.nickSnapshot });
+    if (dup?.tipo === 'telefone') throw new InscricaoError(`O WhatsApp de ${jogador.nickSnapshot} já está inscrito.`, 'INSCRICAO_MANUAL_DUPLICADA');
+    if (dup?.tipo === 'nick') pendenteRevisao = true;
+    if (existentes.some((time) => (time.jogadores || []).some((j) => String(j.userId) === String(jogador.userId)))) {
+      throw new InscricaoError(`${jogador.nickSnapshot} já está inscrito neste campeonato.`, 'INSCRICAO_DUPLICADA');
+    }
+  }
+  const time = await Time.create({
+    guildId: guild.id,
+    campeonatoId: campeonato._id,
+    capitaoId: montados[0].userId,
+    jogadores: montados,
+    nome: String(nome || montados[0].nickSnapshot).trim().slice(0, 40),
+    statusInscricao: pendenteRevisao ? 'PENDENTE_REVISAO' : 'CONFIRMADA',
+    revisaoMotivo: pendenteRevisao ? 'Nick parecido com inscrição existente.' : null
+  });
+  if (campeonato.categoriaId && guild.channels?.create) {
+    const idsDiscord = montados.filter((j) => j.origem === 'DISCORD').map((j) => j.userId);
+    time.canais = await criarCanaisTime(guild, campeonato.categoriaId, time.nome, idsDiscord, guild.members.me?.id || guild.client?.user?.id, campeonato.modo);
+    await time.save();
+  }
+  emitir(EVENTOS.INSCRICAO_REALIZADA, {
+    timeId: time._id, campeonatoId: campeonato._id, capitaoId: time.capitaoId, origem: 'manual-time'
+  });
+  return { time, pendenteRevisao, formacaoCompleta: true };
+}
+
 async function fecharInscricoes(campeonatoId) {
   const camp = await Campeonato.findById(campeonatoId);
   if (!camp) throw new InscricaoError('Campeonato não encontrado.', 'CAMPEONATO_NAO_ENCONTRADO');
@@ -491,6 +559,7 @@ module.exports = {
   inscreverCapitao,
   inscreverTimeCompleto,
   inscreverJogadorManual,
+  inscreverTimeManual,
   detectarDuplicidadeManual,
   vincularManualAoDiscord,
   fecharInscricoes,

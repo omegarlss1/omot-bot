@@ -5037,9 +5037,9 @@ function register(registry) {
   registry.modal('modal_criar_evento', onSubmitCriarEvento);
   registry.button('btn_camp_inscrever', onBotaoInscrever);
   registry.button('btn_camp_inscrever_se', onBotaoInscreverSe);
-  registry.button('btn_camp_inscrever_time', onBotaoInscreverTime);
-  registry.button('btn_camp_inscricao_manual', onBotaoInscricaoManual);
-  registry.button('btn_camp_inscrever_time_usuario', onBotaoInscreverTimeUsuario);
+  registry.button(/^btn_camp_inscrever_time(_[a-f0-9]{24})?$/, onBotaoInscreverTime);
+  registry.button(/^btn_camp_inscricao_manual(_[a-f0-9]{24})?$/, onBotaoInscricaoManual);
+  registry.button(/^btn_camp_inscrever_time_usuario(_[a-f0-9]{24})?$/, onBotaoInscreverTimeUsuario);
   registry.modal(/^modal_camp_inscricao_2v2_time_[a-f0-9]{24}$/, onSubmitInscricao2v2Time);
   registry.modal(/^modal_camp_inscricao_2v2_externo_[a-f0-9]{24}$/, onSubmitInscricao2v2Externo);
   registry.modal(/^modal_camp_inscricao_individual_[a-f0-9]{24}$/, onSubmitInscricaoIndividualModal);
@@ -5049,9 +5049,9 @@ function register(registry) {
   registry.select(/^select_camp_time_usuario_capitao_[a-f0-9]{24}$/, onSelectCapitaoTimeUsuario);
   registry.select(/^select_camp_time_usuario_jogador2_[a-f0-9]{24}$/, onSelectJogador2TimeUsuario);
   registry.select(/^select_camp_time_usuario_jogador3_[a-f0-9]{24}$/, onSelectJogador3TimeUsuario);
-  registry.button('btn_camp_inscricao_whatsapp', onBotaoInscricaoWhatsApp);
+  registry.button(/^btn_camp_inscricao_whatsapp(_[a-f0-9]{24})?$/, onBotaoInscricaoWhatsApp);
   registry.modal('modal_camp_inscricao_whatsapp', onSubmitInscricaoWhatsApp);
-  registry.button('btn_camp_inscricao_individual', onBotaoInscreverIndividual);
+  registry.button(/^btn_camp_inscricao_individual(_[a-f0-9]{24})?$/, onBotaoInscreverIndividual);
   registry.button(/^btn_camp_inscrever_1v1_[a-f0-9]{24}$/, onBotaoInscreverSe);
   registry.button(/^btn_camp_inscrever_whatsapp_1v1_[a-f0-9]{24}$/, onBotaoInscricaoWhatsApp);
   registry.button(/^btn_camp_inscrever_time_2v2_[a-f0-9]{24}$/, onAbrirModalInscricao2v2Time);
@@ -5159,11 +5159,14 @@ async function onSubmitInscricao2v2Time(interaction) {
   if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscrições não estão abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
-    const { criarTime } = require("./services/inscricao");
+    const { inscreverTimeManual } = require("./services/inscricao");
     const capitao = interaction.fields.getTextInputValue("capitao");
     const jogador2 = interaction.fields.getTextInputValue("jogador2");
-    const time = await criarTime({ guild: interaction.guild, campeonato, nome: (capitao.split(/[\s<@>]/).filter(Boolean)[0]||"Time")+"-"+(jogador2.split(/[\s<@>]/).filter(Boolean)[0]||"Team"), jogadores: [{ nickSnapshot: capitao }, { nickSnapshot: jogador2 }] }, { origem: "DISCORD" });
-    return interaction.editReply(embedInscricaoConfirmada({ time, capitao: time.capitao || { userId: interaction.user.id, nickSnapshot: capitao } }));
+    const { time } = await inscreverTimeManual({ guild: interaction.guild, campeonato, nome: `${capitao}-${jogador2}`.slice(0, 40), solicitanteId: interaction.user.id, jogadores: [
+      { nickSnapshot: capitao.replace(/<@!?\d+>/g, '').trim() || interaction.user.username, contato: capitao.match(/\d{17,20}/) ? capitao : interaction.user.id },
+      { nickSnapshot: jogador2.replace(/<@!?\d+>/g, '').trim() || 'Jogador 2', contato: jogador2 }
+    ] });
+    return interaction.editReply({ content: `✅ Time **${time.nome}** inscrito.` });
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 2v2]", error);
@@ -5176,13 +5179,13 @@ async function onSubmitInscricao2v2Externo(interaction) {
   if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscrições não estão abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
-    const { criarTime } = require("./services/inscricao");
+    const { inscreverTimeManual } = require("./services/inscricao");
     const nick_capitao = interaction.fields.getTextInputValue("nick_capitao");
-    const contato_capitao = interaction.fields.getTextInputValue("contato_capitao");
-    const nick_jogador2 = interaction.fields.getTextInputValue("nick_jogador2");
-    const contato_jogador2 = interaction.fields.getTextInputValue("contato_jogador2");
-    const time = await criarTime({ guild: interaction.guild, campeonato, nome: nick_capitao, jogadores: [{ nickSnapshot: nick_capitao, contato: contato_capitao }, { nickSnapshot: nick_jogador2, contato: contato_jogador2 }] }, { origem: "MANUAL" });
-    return interaction.editReply(embedInscricaoConfirmada({ time, capitao: { nickSnapshot: nick_capitao } }));
+    const { time, pendenteRevisao } = await inscreverTimeManual({ guild: interaction.guild, campeonato, nome: nick_capitao, solicitanteId: interaction.user.id, jogadores: [
+      { nickSnapshot: nick_capitao, contato: interaction.fields.getTextInputValue("contato_capitao") },
+      { nickSnapshot: interaction.fields.getTextInputValue("nick_jogador2"), contato: interaction.fields.getTextInputValue("contato_jogador2") }
+    ] });
+    return interaction.editReply({ content: pendenteRevisao ? `📝 Time **${time.nome}** pendente de revisão da organização.` : `✅ Time **${time.nome}** inscrito.` });
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 2v2 externo]", error);
@@ -5210,13 +5213,17 @@ async function onSubmitInscricao3v3TimeDiscord(interaction) {
   if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscrições não estão abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
-    const { criarTime } = require("./services/inscricao");
+    const { inscreverTimeManual } = require("./services/inscricao");
     const nome_time = interaction.fields.getTextInputValue("nome_time");
     const capitao = interaction.fields.getTextInputValue("capitao");
     const jogador2 = interaction.fields.getTextInputValue("jogador2");
     const jogador3 = interaction.fields.getTextInputValue("jogador3");
-    const time = await criarTime({ guild: interaction.guild, campeonato, nome: nome_time, jogadores: [{ nickSnapshot: capitao }, { nickSnapshot: jogador2 }, { nickSnapshot: jogador3 }] }, { origem: "DISCORD" });
-    return interaction.editReply(embedInscricaoConfirmada({ time, capitao: time.capitao || { userId: interaction.user.id, nickSnapshot: capitao } }));
+    const { time } = await inscreverTimeManual({ guild: interaction.guild, campeonato, nome: nome_time, solicitanteId: interaction.user.id, jogadores: [
+      { nickSnapshot: capitao.replace(/<@!?\d+>/g, '').trim() || interaction.user.username, contato: capitao.match(/\d{17,20}/) ? capitao : interaction.user.id },
+      { nickSnapshot: jogador2.replace(/<@!?\d+>/g, '').trim() || 'Jogador 2', contato: jogador2 },
+      { nickSnapshot: jogador3.replace(/<@!?\d+>/g, '').trim() || 'Jogador 3', contato: jogador3 }
+    ] });
+    return interaction.editReply({ content: `✅ Time **${time.nome}** inscrito.` });
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 3v3 dc]", error);
@@ -5249,20 +5256,16 @@ async function onSubmitInscricao3v3ExternoEtapa2(interaction) {
   if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscrições não estão abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
-    const { criarTime } = require("./services/inscricao");
+    const { inscreverTimeManual } = require("./services/inscricao");
     global.__inscricao3v3Ext = global.__inscricao3v3Ext || new Map();
     const dados1 = global.__inscricao3v3Ext.get(`${interaction.user.id}:${campeonato._id}`) || {};
-    const nick_jogador2 = interaction.fields.getTextInputValue("nick_jogador2");
-    const contato_jogador2 = interaction.fields.getTextInputValue("contato_jogador2");
-    const nick_jogador3 = interaction.fields.getTextInputValue("nick_jogador3");
-    const contato_jogador3 = interaction.fields.getTextInputValue("contato_jogador3");
-    const time = await criarTime({ guild: interaction.guild, campeonato, nome: dados1.nome_time || dados1.nick_capitao, jogadores: [
+    const { time, pendenteRevisao } = await inscreverTimeManual({ guild: interaction.guild, campeonato, nome: dados1.nome_time || dados1.nick_capitao, solicitanteId: interaction.user.id, jogadores: [
       { nickSnapshot: dados1.nick_capitao, contato: dados1.contato_capitao },
-      { nickSnapshot: nick_jogador2, contato: contato_jogador2 },
-      { nickSnapshot: nick_jogador3, contato: contato_jogador3 }
-    ] }, { origem: "MANUAL" });
+      { nickSnapshot: interaction.fields.getTextInputValue("nick_jogador2"), contato: interaction.fields.getTextInputValue("contato_jogador2") },
+      { nickSnapshot: interaction.fields.getTextInputValue("nick_jogador3"), contato: interaction.fields.getTextInputValue("contato_jogador3") }
+    ] });
     global.__inscricao3v3Ext.delete(`${interaction.user.id}:${campeonato._id}`);
-    return interaction.editReply(embedInscricaoConfirmada({ time, capitao: { nickSnapshot: dados1.nick_capitao } }));
+    return interaction.editReply({ content: pendenteRevisao ? `📝 Time **${time.nome}** pendente de revisão da organização.` : `✅ Time **${time.nome}** inscrito.` });
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 3v3 externo]", error);

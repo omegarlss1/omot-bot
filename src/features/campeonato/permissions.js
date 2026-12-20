@@ -35,7 +35,10 @@ function permBot(botUserId) {
       PermissionFlagsBits.ManageChannels,
       PermissionFlagsBits.CreatePrivateThreads,
       PermissionFlagsBits.SendMessagesInThreads,
-      PermissionFlagsBits.ManageThreads
+      PermissionFlagsBits.ManageThreads,
+      PermissionFlagsBits.PinMessages,
+      PermissionFlagsBits.Connect,
+      PermissionFlagsBits.Speak
     ]
   };
 }
@@ -54,7 +57,7 @@ function ehMembroDoTime(member, time) {
   if (!member || !time) return false;
   const userId = String(member.id || member.user?.id || '');
   if (!userId) return false;
-  return (time.jogadores || []).some((j) => String(j.userId) === userId);
+  return (time.jogadores || []).some((j) => String(j.userId) === userId || String(j.discordVinculadoId || '') === userId);
 }
 
 async function criarCategoriaEvento(guild, evento, botUserId) {
@@ -183,11 +186,14 @@ async function criarCanaisTime(guild, categoria, time, jogadorIds = [], botUserI
     permissionOverwrites: overwrites,
     reason: `Canal do ${time}`
   });
+  const overwritesVoz = overwrites.map((ow) => ow.allow
+    ? { ...ow, allow: [...ow.allow, PermissionFlagsBits.Connect, PermissionFlagsBits.Speak] }
+    : ow);
   const voz = await guild.channels.create({
     name: `🔊｜${nome}`,
     type: ChannelType.GuildVoice,
     parent: categoria,
-    permissionOverwrites: overwrites,
+    permissionOverwrites: overwritesVoz,
     reason: `Sala do ${time}`
   });
   return { texto: texto.id, voz: voz.id };
