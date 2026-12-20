@@ -1447,6 +1447,8 @@ async function onAbrirModalInscricao3v3ExternoEtapa1(interaction) {
   );
   return interaction.showModal(modal);
 }
+
+async function onBotaoInscreverSe(interaction) {
   const campeonatoId = interaction.customId.match(/([a-f0-9]{24})\$/)?.[1]; let campeonato = await findCampeonatoPorCanalInscricao(interaction.channelId); if (!campeonato && campeonatoId) campeonato = await Campeonato.findById(campeonatoId);
   if (!campeonato) return interaction.reply({ content: 'Este canal nao e de inscricao de campeonato.', flags: 64 });
   if (Number(campeonato.maxJogadoresPorTime) > 1) {
@@ -1565,7 +1567,7 @@ async function onSubmitInscricaoTime(interaction) {
   if (!match) return;
   const [, campeonatoId, etapaTexto] = match;
   const etapa = Number(etapaTexto);
-  const campeonatoId = interaction.customId.match(/([a-f0-9]{24})\$/)?.[1]; let campeonato = await findCampeonatoPorCanalInscricao(interaction.channelId); if (!campeonato && campeonatoId) campeonato = await Campeonato.findById(campeonatoId);
+  let campeonato = await findCampeonatoPorCanalInscricao(interaction.channelId); if (!campeonato && campeonatoId) campeonato = await Campeonato.findById(campeonatoId);
   if (!campeonato || String(campeonato._id) !== campeonatoId) {
     return interaction.reply({ content: 'Campeonato nao encontrado neste canal.', flags: 64 });
   }
@@ -1729,7 +1731,7 @@ async function onSubmitInscricaoTimeUsuario(interaction) {
   const match = interaction.customId.match(/^modal_camp_inscricao_time_usuario_([a-f0-9]{24})$/);
   if (!match) return;
   const campeonatoId = match[1];
-  const campeonatoId = interaction.customId.match(/([a-f0-9]{24})\$/)?.[1]; let campeonato = await findCampeonatoPorCanalInscricao(interaction.channelId); if (!campeonato && campeonatoId) campeonato = await Campeonato.findById(campeonatoId);
+  let campeonato = await findCampeonatoPorCanalInscricao(interaction.channelId); if (!campeonato && campeonatoId) campeonato = await Campeonato.findById(campeonatoId);
   if (!campeonato || String(campeonato._id) !== campeonatoId) {
     return interaction.reply({ content: 'Campeonato nao encontrado neste canal.', flags: 64 });
   }
@@ -4658,7 +4660,7 @@ function register(registry) {
     const eventos = await Evento.find({ guildId: interaction.guildId, organizadorId: interaction.user.id }).select('_id nome').lean();
     const campeonatos = await Campeonato.find({ eventoId: { $in: eventos.map((evento) => evento._id) } }).sort({ criadoEm: -1 }).lean();
     if (!campeonatos.length) {
-      return interaction.reply({ content: 'VocÍ n„o possui campeonatos criados para excluir.', flags: 64 });
+      return interaction.reply({ content: 'Voc√™ n√£o possui campeonatos criados para excluir.', flags: 64 });
     }
     const eventosMap = new Map(eventos.map((evento) => [String(evento._id), evento]));
     const menu = new StringSelectMenuBuilder()
@@ -4672,11 +4674,10 @@ function register(registry) {
         description: `${eventosMap.get(String(campeonato.eventoId))?.nome || 'Evento'} - ${campeonato.status}`.slice(0, 100)
       })));
     return interaction.reply({
-      content: '?? Selecione um ou mais campeonatos criados por vocÍ. A exclus„o ser· definitiva.',
+      content: '?? Selecione um ou mais campeonatos criados por voc√™. A exclus√£o ser√° definitiva.',
       components: [new ActionRowBuilder().addComponents(menu)],
       flags: 64
     });
-  });
   });
   registry.button('btn_novo_campeonato', onAbrirPainelCriacao);
   // FLUXO 2 - Config panel
@@ -4831,7 +4832,7 @@ module.exports = {
 async function onSubmitInscricao2v2Time(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_2v2_time_([a-f0-9]{24})$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
     const { criarTime } = require("./services/inscricao");
@@ -4842,13 +4843,13 @@ async function onSubmitInscricao2v2Time(interaction) {
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 2v2]", error);
-    return interaction.editReply({ content: "Erro ao realizar inscriÁ„o." });
+    return interaction.editReply({ content: "Erro ao realizar inscri√ß√£o." });
   }
 }
 async function onSubmitInscricao2v2Externo(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_2v2_externo_([a-f0-9]{24})$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
     const { criarTime } = require("./services/inscricao");
@@ -4861,13 +4862,13 @@ async function onSubmitInscricao2v2Externo(interaction) {
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 2v2 externo]", error);
-    return interaction.editReply({ content: "Erro ao realizar inscriÁ„o." });
+    return interaction.editReply({ content: "Erro ao realizar inscri√ß√£o." });
   }
 }
 async function onSubmitInscricaoIndividualModal(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_individual_([a-f0-9]{24})$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
     const { inscreverCapitao } = require("./services/inscricao");
@@ -4876,13 +4877,13 @@ async function onSubmitInscricaoIndividualModal(interaction) {
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao individual]", error);
-    return interaction.editReply({ content: "Erro ao realizar inscriÁ„o." });
+    return interaction.editReply({ content: "Erro ao realizar inscri√ß√£o." });
   }
 }
 async function onSubmitInscricao3v3TimeDiscord(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_3v3_time_dc_([a-f0-9]{24})$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
     const { criarTime } = require("./services/inscricao");
@@ -4895,13 +4896,13 @@ async function onSubmitInscricao3v3TimeDiscord(interaction) {
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 3v3 dc]", error);
-    return interaction.editReply({ content: "Erro ao realizar inscriÁ„o." });
+    return interaction.editReply({ content: "Erro ao realizar inscri√ß√£o." });
   }
 }
 async function onSubmitInscricao3v3ExternoEtapa1(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_3v3_externo_([a-f0-9]{24})_1$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   const nome_time = interaction.fields.getTextInputValue("nome_time");
   const nick_capitao = interaction.fields.getTextInputValue("nick_capitao");
   const contato_capitao = interaction.fields.getTextInputValue("contato_capitao");
@@ -4912,16 +4913,16 @@ async function onSubmitInscricao3v3ExternoEtapa1(interaction) {
     .setTitle("Inscrever Externo - 3v3 (Etapa 2)");
   modal.addComponents(
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("nick_jogador2").setLabel("Nick do jogador 2").setStyle(TextInputStyle.Short).setRequired(true)),
-    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("contato_jogador2").setLabel("N∫ ou nick Discord jogador 2").setStyle(TextInputStyle.Short).setRequired(true)),
+    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("contato_jogador2").setLabel("N¬∫ ou nick Discord jogador 2").setStyle(TextInputStyle.Short).setRequired(true)),
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("nick_jogador3").setLabel("Nick do jogador 3").setStyle(TextInputStyle.Short).setRequired(true)),
-    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("contato_jogador3").setLabel("N∫ ou nick Discord jogador 3").setStyle(TextInputStyle.Short).setRequired(true))
+    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("contato_jogador3").setLabel("N¬∫ ou nick Discord jogador 3").setStyle(TextInputStyle.Short).setRequired(true))
   );
   return interaction.showModal(modal);
 }
 async function onSubmitInscricao3v3ExternoEtapa2(interaction) {
   const campeonatoId = interaction.customId.match(/^modal_camp_inscricao_3v3_externo_([a-f0-9]{24})_2$/)?.[1];
   const campeonato = await Campeonato.findById(campeonatoId);
-  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "InscriÁıes n„o est„o abertas.", flags: 64 });
+  if (!campeonato || campeonato.status !== "INSCRICOES_ABERTAS") return interaction.reply({ content: "Inscri√ß√µes n√£o est√£o abertas.", flags: 64 });
   await interaction.deferReply({ flags: 64 });
   try {
     const { criarTime } = require("./services/inscricao");
@@ -4941,6 +4942,6 @@ async function onSubmitInscricao3v3ExternoEtapa2(interaction) {
   } catch (error) {
     if (error instanceof InscricaoError || error instanceof ValidacaoInscricaoError) return interaction.editReply({ content: error.message });
     console.error("[inscricao 3v3 externo]", error);
-    return interaction.editReply({ content: "Erro ao realizar inscriÁ„o." });
+    return interaction.editReply({ content: "Erro ao realizar inscri√ß√£o." });
   }
 }
