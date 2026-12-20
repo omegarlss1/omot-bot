@@ -363,7 +363,8 @@ function embedPainelAdmin({ campeonato, totalTimes = 0 }) {
         emoji: { name: '⚔️' },
         disabled: campeonato.status === 'INSCRICOES_ABERTAS'
       },
-      { type: 2, style: 1, label: '🔒 Encerrar inscrições', custom_id: 'btn_camp_fechar_inscricoes_' + campeonato._id, emoji: { name: '🔒' } }
+      { type: 2, style: 1, label: '🔒 Encerrar inscrições', custom_id: 'btn_camp_fechar_inscricoes_' + campeonato._id, emoji: { name: '🔒' } },
+      { type: 2, style: 2, label: '🧰 Ferramentas', custom_id: 'btn_camp_ferramentas_' + campeonato._id, emoji: { name: '🧰' } }
     ]
   ];
   

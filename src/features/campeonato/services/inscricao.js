@@ -297,15 +297,43 @@ async function inscreverTimeCompleto({ guild, campeonato, capitao, nickCapitao, 
 
 async function vincularManualAoDiscord({ timeId, telefone, discordUserId, organizadorId }) {
   const tel = String(telefone || '').replace(/\D/g, '');
+  const discordId = String(discordUserId || '').trim();
+  if (!/^\d{17,20}$/.test(discordId)) {
+    throw new InscricaoError('Escolha um usuário válido do Discord para vincular.', 'INSCRICAO_VINCULO_DISCORD_INVALIDO');
+  }
   const time = await Time.findById(timeId);
   if (!time) throw new InscricaoError('Time não encontrado.', 'INSCRICAO_TIME_NAO_ENCONTRADO');
-  const jogador = (time.jogadores || []).find((j) => String(j.telefone || '').replace(/\D/g, '') === tel
-    || String(j.userId) === `MANUAL_WHATSAPP_${tel}`);
+  const jogador = (time.jogadores || []).find((j) => (tel && String(j.telefone || '').replace(/\D/g, '') === tel)
+    || String(j.userId) === `MANUAL_WHATSAPP_${tel}`
+    || String(j.manualIdAnterior || '') === `MANUAL_WHATSAPP_${tel}`);
   if (!jogador) throw new InscricaoError('Jogador manual não encontrado neste time.', 'INSCRICAO_MANUAL_NAO_ENCONTRADO');
-  jogador.discordVinculadoId = String(discordUserId);
+  if (jogador.discordVinculadoId && String(jogador.discordVinculadoId) !== discordId) {
+    throw new InscricaoError('Este jogador já está vinculado a outra conta do Discord.', 'INSCRICAO_VINCULO_EXISTENTE');
+  }
+  if (String(jogador.userId) === discordId && jogador.discordVinculadoId) {
+    return { time, jogador, jaVinculado: true };
+  }
+  // Duplicidade: a conta do Discord não pode ocupar duas vagas no mesmo
+  // campeonato, nem como jogador direto nem como vínculo de outro manual.
+  const timesCampeonato = await Time.find({ campeonatoId: time.campeonatoId }).lean();
+  const duplicado = timesCampeonato.some((outroTime) => (outroTime.jogadores || []).some((outro) =>
+    outro !== jogador
+    && (String(outro.userId) === discordId || String(outro.discordVinculadoId || '') === discordId)
+    && !(String(outroTime._id) === String(time._id)
+      && String(outro.manualIdAnterior || '') === String(jogador.manualIdAnterior || jogador.userId))));
+  if (duplicado) {
+    throw new InscricaoError('Esta conta do Discord já está inscrita neste campeonato.', 'INSCRICAO_VINCULO_DUPLICADO');
+  }
+  const idAnterior = String(jogador.userId);
+  jogador.manualIdAnterior = jogador.manualIdAnterior || idAnterior;
+  jogador.userId = discordId;
+  jogador.discordVinculadoId = discordId;
+  jogador.origem = 'DISCORD';
+  jogador.vinculadoEm = new Date();
   jogador.procuracaoResponsavelId = String(organizadorId);
+  if (String(time.capitaoId) === idAnterior) time.capitaoId = discordId;
   await time.save();
-  return { time, jogador };
+  return { time, jogador, jaVinculado: false };
 }
 
 async function inscreverJogadorManual({ guild, campeonato, nomeJogador, nick, telefone, rank, nomeTime }) {

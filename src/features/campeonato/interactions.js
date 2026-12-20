@@ -4,7 +4,9 @@ const { embedCriarEvento, embedSelecionarRanks, embedEventoCriado, embedPainelIn
 const { criarEvento, EventoError } = require('./service');
 const { gerarDescricaoEvento, estimarDuracao, textoEstimativa, formatarDuracao } = require('./services/duracao');
 const { rotuloFasesFinais, normalizarFasesFinais } = require('./services/agendamento');
-const { inscreverCapitao, inscreverTimeCompleto, inscreverJogadorManual, fecharInscricoes, executarCorte, definirFormato, findCampeonatoPorCanalInscricao, findCampeonatoPorCanal, listarInscricoes, InscricaoError } = require('./services/inscricao');
+const { inscreverCapitao, inscreverTimeCompleto, inscreverJogadorManual, vincularManualAoDiscord, fecharInscricoes, executarCorte, definirFormato, findCampeonatoPorCanalInscricao, findCampeonatoPorCanal, listarInscricoes, InscricaoError } = require('./services/inscricao');
+const { paginarLista, filtrarPorTermo, validarCheckinConfig, janelaCheckInDe, deveRecalcularJanela, tocarSessao, sessaoExpirada, montarBroadcast, registrarAuditoria, formatarLinhaAuditoria, BROADCAST_PREVIA_TTL_MS } = require('./services/organizadorExtras');
+const AuditoriaOrganizador = require('../../db/models/auditoriaOrganizador');
 const { validarInscricao, InscricaoError: ValidacaoInscricaoError } = require('./validators/inscricao');
 const { CorteError } = require('./validators/corte');
 const { gerarBracket, BracketError, propagarResultadoPartida, obterFormatoCampeonato } = require('./services/bracket');
@@ -38,6 +40,51 @@ let clientPainelOrganizador = null;
 let listenersPainelOrganizadorRegistrados = false;
 const atualizacoesPainelPendentes = new Map();
 const edicoesRanksPendentes = new Map();
+const listasOrganizador = new Map(); // paginação/busca efêmera por organizador+campeonato+tipo
+const vinculosPendentes = new Map(); // vínculo manual aguardando confirmação
+const broadcastsPendentes = new Map(); // prévia de broadcast aguardando confirmação
+
+// Sessão de criação com prazo: tela abandonada expira em 30 min e o clique
+// nela responde avisando, em vez de ficar morta e clicável.
+function obterSessaoConfig(userId) {
+  const chave = `camp:config:${userId}`;
+  const cfg = configPainel.get(chave);
+  if (!cfg) return null;
+  if (sessaoExpirada(cfg)) {
+    configPainel.delete(chave);
+    return null;
+  }
+  tocarSessao(cfg);
+  return cfg;
+}
+
+function salvarSessaoConfig(userId, cfg) {
+  tocarSessao(cfg);
+  configPainel.set(`camp:config:${userId}`, cfg);
+  return cfg;
+}
+
+function obterSelecaoCriacao(userId) {
+  const chave = `camp:selecao:${userId}`;
+  const selecao = selecaoRanks.get(chave);
+  if (!selecao) return null;
+  if (sessaoExpirada(selecao)) {
+    selecaoRanks.delete(chave);
+    return null;
+  }
+  tocarSessao(selecao);
+  return selecao;
+}
+
+function payloadSessaoCriacaoExpirada() {
+  return {
+    content: '⏰ **Esta tela de criação expirou** (30 minutos sem uso, ou o bot reiniciou). Nada foi criado a partir dela. Comece de novo pelo botão abaixo.',
+    embeds: [],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('btn_novo_campeonato').setLabel('＋ Criar Novo Campeonato').setStyle(ButtonStyle.Primary)
+    )]
+  };
+}
 
 function limitarTextoPainel(linhas, limite) {
   const texto = linhas.join('\n') || 'Nenhum dado disponível.';
@@ -844,9 +891,8 @@ async function onSubmitConfigDados(interaction) {
   }
 
   const userId = interaction.user.id;
-  const chave = `camp:config:${userId}`;
-  const cfgAnterior = configPainel.get(chave) || {};
-  configPainel.set(chave, {
+  const cfgAnterior = obterSessaoConfig(userId) || {};
+  salvarSessaoConfig(userId, {
     ...cfgAnterior,
     nome,
     dataInicio,
@@ -929,10 +975,8 @@ async function estimativaCampeonato(campeonato, numTimes) {
 }
 
 function buildConfigPanel(userId, configOverride) {
-  const cfg = configOverride || configPainel.get(`camp:config:${userId}`);
-  if (!cfg) {
-    return { content: 'Sessão expirada. Clique em Novo Campeonato de novo.', embeds: [], components: [] };
-  }
+  const cfg = configOverride || obterSessaoConfig(userId);
+  if (!cfg || sessaoExpirada(cfg)) return payloadSessaoCriacaoExpirada();
   const avancado = cfg.etapa === 'avancado';
   const nomeRanks = (cfg.ranksSelecionados || [])
     .map((rank) => {
@@ -1260,7 +1304,7 @@ async function onSubmitCriarEvento(interaction) {
     return interaction.reply({ content: 'Data limite inválida. Ela deve ser igual ou anterior à data do evento.', flags: 64 });
   }
 
-  selecaoRanks.set(`camp:selecao:${interaction.user.id}`, { nome, dataInicio, dataFim: dataInicio, dataLimiteInscricoes: dataLimite, horarioInicio, modo: null, tipoDupla: null, baseadoEmInscricoes: null, limiteInscricoes: null, modalidade: null, ranksSelecionados: [] });
+  selecaoRanks.set(`camp:selecao:${interaction.user.id}`, tocarSessao({ nome, dataInicio, dataFim: dataInicio, dataLimiteInscricoes: dataLimite, horarioInicio, modo: null, tipoDupla: null, baseadoEmInscricoes: null, limiteInscricoes: null, modalidade: null, ranksSelecionados: [] }));
   const select = new StringSelectMenuBuilder()
     .setCustomId('modal_config_modo')
     .setPlaceholder('Configure o evento')
@@ -1286,9 +1330,9 @@ async function onToggleRank(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const rank = interaction.customId.replace('btn_camp_rank_toggle_', '');
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   const idx = selecao.ranksSelecionados.indexOf(rank);
   if (idx >= 0) selecao.ranksSelecionados.splice(idx, 1);
@@ -1310,9 +1354,9 @@ async function onConfirmarRanks(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   if (selecao.ranksSelecionados.length === 0) {
     return interaction.update({ content: 'Selecione ao menos 1 rank antes de confirmar.', embeds: [], components: [] });
@@ -1337,9 +1381,9 @@ async function onModalSimultaneo(interaction) {
   }
   const valor = interaction.values[0];
   const simultaneo = valor === 'SIM';
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   selecao.simultaneo = simultaneo;
   selecaoRanks.set(`camp:selecao:${interaction.user.id}`, selecao);
@@ -1382,9 +1426,9 @@ async function onModalDuracao(interaction) {
     return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   }
   const duracaoMin = Number(interaction.values[0]) || 180;
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   selecao.duracaoMin = duracaoMin;
   selecaoRanks.set(`camp:selecao:${interaction.user.id}`, selecao);
@@ -1426,9 +1470,9 @@ async function onConfirmarCriacao(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   }
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   const [horaInicio, minutoInicio] = (selecao.horarioInicio || '19:00').split(':').map(Number);
   const dataInicio = new Date(selecao.dataInicio);
@@ -2287,6 +2331,11 @@ async function onConfirmarArquivarOuRestaurar(interaction, arquivado) {
   try {
     if (arquivado) await desarquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
     else await arquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: arquivado ? 'restaurar_campeonato' : 'arquivar_campeonato',
+      alvoTipo: 'campeonato', alvoId: campeonatoId
+    });
   } catch (error) {
     if (error instanceof AdminError) return interaction.update({ content: error.message, components: [] });
     console.error('[campeonato.arquivar] erro:', error);
@@ -2328,6 +2377,10 @@ async function onBotaoRestaurarPainel(interaction) {
   if (!campeonatoId) return interaction.reply({ content: 'ID inválido.', flags: 64 });
   try {
     await desarquivarCampeonato({ campeonatoId, executadoPor: interaction.user.id });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: 'restaurar_campeonato', alvoTipo: 'campeonato', alvoId: campeonatoId
+    });
   } catch (error) {
     if (error instanceof AdminError) return interaction.reply({ content: error.message, flags: 64 });
     console.error('[campeonato.restaurar] erro:', error);
@@ -2448,6 +2501,11 @@ async function onBotaoTorre(interaction) {
       }
     }, { new: true });
     if (!time) return interaction.reply({ content: 'Inscrição não encontrada.', flags: 64 });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: time.campeonatoId, atorId: interaction.user.id,
+      acao: acao === 'aprovar_inscricao' ? 'aprovar_inscricao' : 'recusar_inscricao',
+      alvoTipo: 'time', alvoId: time._id, detalhes: time.nome || null
+    });
     solicitarAtualizacaoPainelOrganizador(time.campeonatoId);
     return interaction.reply({
       content: acao === 'aprovar_inscricao'
@@ -2508,6 +2566,10 @@ async function onBotaoTorre(interaction) {
     await Partida.updateOne({ _id: partida._id }, {
       $set: { 'janelaCheckIn.fim': novoFim, 'lembretesCheckIn.cincoMin': false, 'lembretesCheckIn.vencimento': false }
     });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: partida.campeonatoId, atorId: interaction.user.id,
+      acao: 'estender_checkin', alvoTipo: 'partida', alvoId: partida._id, detalhes: confronto
+    });
     solicitarAtualizacaoPainelOrganizador(partida.campeonatoId);
     return interaction.reply({ content: `⏳ Check-in de **${confronto}** estendido até <t:${Math.floor(novoFim / 1000)}:t>.`, flags: 64 });
   }
@@ -2549,6 +2611,11 @@ async function onBotaoTorre(interaction) {
     });
     await Partida.updateOne({ _id: partida._id }, {
       $set: { 'woRevisao.decididoPor': interaction.user.id, 'woRevisao.decisao': 'WO' }
+    });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: partida.campeonatoId, atorId: interaction.user.id,
+      acao: 'registrar_wo', alvoTipo: 'partida', alvoId: partida._id,
+      detalhes: `${confronto}; vitória de ${vencedor.nome || 'time presente'}`
     });
     solicitarAtualizacaoPainelOrganizador(partida.campeonatoId);
     return interaction.update({ content: `✅ W.O. registrado em **${confronto}**, vitória de **${vencedor.nome}**.`, components: [] });
@@ -2684,6 +2751,11 @@ async function onSelectCheckInOrganizador(interaction) {
     const partidaSel = await Partida.findById(partidaId).lean();
     const timeSel = partidaSel ? await Time.findById(lado === 'A' ? partidaSel.timeA : partidaSel.timeB).lean() : null;
     const resultado = await registrarCheckInOrganizador(partidaId, lado, interaction.user.id, { procuracao: origemLado(timeSel) === 'WHATSAPP' });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: partidaSel?.campeonatoId, atorId: interaction.user.id,
+      acao: 'checkin_manual', alvoTipo: 'partida', alvoId: partidaId,
+      detalhes: `lado ${lado}${timeSel?.nome ? ` (${timeSel.nome})` : ''}${origemLado(timeSel) === 'WHATSAPP' ? '; por procuração' : ''}`
+    });
     return interaction.reply({ content: resultado.partidaIniciada ? '✅ Check-in registrado. Partida liberada para placar.' : '✅ Check-in manual registrado.', flags: 64 });
   } catch (error) {
     if (error instanceof CheckinError) return interaction.reply({ content: error.message, flags: 64 });
@@ -2703,43 +2775,90 @@ async function onSubmitBroadcast(interaction) {
   if (!canalAvisosId) {
     return interaction.editReply({ content: 'Este campeonato não tem canal de avisos configurado.' });
   }
-  try {
-    const canalAvisos = await interaction.client.channels.fetch(canalAvisosId);
-    if (!canalAvisos?.isTextBased?.()) {
-      return interaction.editReply({ content: 'O canal de avisos não está disponível para envio.' });
-    }
-    const timesBroadcast = await Time.find({ campeonatoId: campeonato._id }).lean();
-    let mencoes = '';
-    let textoCopiar = '';
-    if (publico === 'capitaes' || publico === 'todos') {
-      mencoes = timesBroadcast.map((time) => {
-        const capitao = capitaoDoTime(time);
-        return capitao && origemLado(time) === 'DISCORD' ? `<@${capitao.userId}>` : null;
-      }).filter(Boolean).join(' ');
-    }
-    if (publico === 'sem_checkin') {
-      const partidasAbertas = await Partida.find({ campeonatoId: campeonato._id, status: 'AGUARDANDO_CHECKIN' }).lean();
-      const idsSem = new Set();
-      for (const partida of partidasAbertas) {
-        if (!partida.checkIns?.timeA?.fez && partida.timeA) idsSem.add(String(partida.timeA));
-        if (!partida.checkIns?.timeB?.fez && partida.timeB) idsSem.add(String(partida.timeB));
-      }
-      mencoes = timesBroadcast.filter((time) => idsSem.has(String(time._id))).map((time) => {
-        const capitao = capitaoDoTime(time);
-        return capitao && origemLado(time) === 'DISCORD' ? `<@${capitao.userId}>` : null;
-      }).filter(Boolean).join(' ');
-    }
-    if (publico === 'manuais') {
-      textoCopiar = timesBroadcast.flatMap((time) => (time.jogadores || [])
-        .filter((j) => origemLado({ jogadores: [j], capitaoId: j.userId }) === 'WHATSAPP')
-        .map((j) => `📱 ${j.nickSnapshot}: ${mensagem}`)).join('\n');
-    }
-    await canalAvisos.send({ content: `📣 **Broadcast da organização — ${campeonato.rank.toUpperCase()}** (${publico})\n${mencoes ? `${mencoes}\n` : ''}${mensagem}` });
-    return interaction.editReply({ content: `Broadcast (${publico}) enviado para <#${canalAvisosId}>.${textoCopiar ? `\n\nTextos para WhatsApp:\n${textoCopiar}` : ''}` });
-  } catch (error) {
-    console.error(`[campeonato.broadcast] falha ao enviar no canal de avisos ${canalAvisosId}:`, error);
-    return interaction.editReply({ content: 'Não foi possível enviar o broadcast no canal de avisos deste rank.' });
+  const [times, partidas] = await Promise.all([
+    Time.find({ campeonatoId: campeonato._id }).lean(),
+    Partida.find({ campeonatoId: campeonato._id, status: 'AGUARDANDO_CHECKIN' }).lean()
+  ]);
+  const previa = montarBroadcast({ campeonato, times, partidas, publico, mensagem });
+  broadcastsPendentes.set(`${interaction.user.id}:${campeonato._id}`, {
+    campeonatoId: String(campeonato._id),
+    canalAvisosId,
+    publico,
+    conteudo: previa.conteudo,
+    textosWhatsApp: previa.textosWhatsApp,
+    quantidade: previa.quantidade,
+    expiraEm: new Date(Date.now() + BROADCAST_PREVIA_TTL_MS)
+  });
+  const mencoesResumo = previa.mencoesIds.length
+    ? previa.mencoesIds.slice(0, 10).map((id) => `<@${id}>`).join(' ')
+      + (previa.mencoesIds.length > 10 ? ` … e mais ${previa.mencoesIds.length - 10}` : '')
+    : 'nenhuma menção no Discord';
+  const manuaisResumo = previa.manuais.length
+    ? previa.manuais.slice(0, 10).map((manual) => manual.nick).join(', ')
+      + (previa.manuais.length > 10 ? ` … e mais ${previa.manuais.length - 10}` : '')
+    : 'nenhum manual neste público';
+  return interaction.editReply({
+    embeds: [{
+      title: '📣 Prévia do broadcast — confira antes de enviar',
+      description: [
+        `**Público:** ${previa.rotuloPublico}`,
+        `**Quantidade:** ${previa.quantidade} destinatário(s) · ${previa.mencoesIds.length} menção(ões) no Discord`,
+        `**Mencionados:** ${mencoesResumo}`,
+        `**Manuais/WhatsApp:** ${manuaisResumo}`,
+        `**Destino:** <#${canalAvisosId}>`,
+        '',
+        '**Texto exato que será enviado:**',
+        '>>> ' + previa.conteudo
+      ].join('\n').slice(0, 4000),
+      color: 0xFF8C00,
+      footer: { text: 'Nada foi enviado ainda. A prévia expira em 10 minutos.' }
+    }],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`btn_camp_broadcast_confirmar_${campeonato._id}`).setLabel('✅ Confirmar envio').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`btn_camp_broadcast_cancelar_${campeonato._id}`).setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
+    )]
+  });
+}
+
+async function onConfirmarBroadcast(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
   }
+  const campeonatoId = interaction.customId.replace('btn_camp_broadcast_confirmar_', '');
+  const chave = `${interaction.user.id}:${campeonatoId}`;
+  const pendente = broadcastsPendentes.get(chave);
+  if (!pendente || sessaoExpirada(pendente)) {
+    broadcastsPendentes.delete(chave);
+    return interaction.update({ content: '⏰ Esta prévia de broadcast expirou. Monte o broadcast de novo para conferir e enviar.', embeds: [], components: [] });
+  }
+  await interaction.deferUpdate();
+  try {
+    const canalAvisos = await interaction.client.channels.fetch(pendente.canalAvisosId);
+    if (!canalAvisos?.isTextBased?.()) {
+      return interaction.editReply({ content: 'O canal de avisos não está disponível para envio.', embeds: [], components: [] });
+    }
+    await canalAvisos.send({ content: pendente.conteudo });
+    broadcastsPendentes.delete(chave);
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: 'broadcast_enviado', alvoTipo: 'canal', alvoId: pendente.canalAvisosId,
+      detalhes: `público ${pendente.publico}; ${pendente.quantidade} destinatário(s)`
+    });
+    return interaction.editReply({
+      content: `✅ Broadcast (${pendente.publico}) enviado para <#${pendente.canalAvisosId}> — ${pendente.quantidade} destinatário(s).${pendente.textosWhatsApp ? `\n\nTextos para WhatsApp:\n${pendente.textosWhatsApp}` : ''}`.slice(0, 4000),
+      embeds: [],
+      components: []
+    });
+  } catch (error) {
+    console.error(`[campeonato.broadcast] falha ao enviar no canal de avisos ${pendente.canalAvisosId}:`, error);
+    return interaction.editReply({ content: 'Não foi possível enviar o broadcast no canal de avisos deste rank. A prévia continua válida por alguns minutos.', embeds: [], components: [] });
+  }
+}
+
+async function onCancelarBroadcast(interaction) {
+  const campeonatoId = interaction.customId.replace('btn_camp_broadcast_cancelar_', '');
+  broadcastsPendentes.delete(`${interaction.user.id}:${campeonatoId}`);
+  return interaction.update({ content: 'Broadcast cancelado — nada foi enviado.', embeds: [], components: [] });
 }
 
 async function onBotaoFecharInscricoes(interaction) {
@@ -2788,6 +2907,10 @@ async function onBotaoFecharInscricoes(interaction) {
       await Campeonato.updateOne({ _id: campeonatoId }, { $set: { status: novoStatus } });
     } else {
       await fecharInscricoes(campeonatoId);
+      await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: 'fechar_inscricoes', alvoTipo: 'campeonato', alvoId: campeonatoId
+    });
       novoStatus = 'INSCRICOES_FECHADAS';
     }
   } catch (error) {
@@ -2816,6 +2939,11 @@ async function onConfirmarFecharInscricoes(interaction) {
   if (!campeonatoId) return safeReply(interaction, { content: 'ID do campeonato inválido.', flags: 64 });
   try {
     await fecharInscricoes(campeonatoId);
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: 'fechar_inscricoes', alvoTipo: 'campeonato', alvoId: campeonatoId,
+      detalhes: 'confirmado acima de 4h'
+    });
   } catch (error) {
     if (error instanceof InscricaoError) return safeReply(interaction, { content: error.message, flags: 64 });
     console.error('[campeonato.inscricoes] falha ao confirmar fechamento:', error);
@@ -2872,65 +3000,456 @@ async function onBotaoCortar(interaction) {
   }
 }
 
+// ---------- Ferramentas do organizador ----------
+// Listas paginadas com busca, janela de check-in, vínculo manual→Discord e
+// auditoria. Tudo efêmero: só o organizador vê, nada vaza para membros.
+
+function estadoLista(interaction, campeonatoId, tipo) {
+  const chave = `${interaction.user.id}:${campeonatoId}:${tipo}`;
+  let estado = listasOrganizador.get(chave);
+  if (!estado || sessaoExpirada(estado)) {
+    estado = { pagina: 1, termo: '' };
+    listasOrganizador.set(chave, estado);
+  }
+  tocarSessao(estado);
+  return estado;
+}
+
+function botoesPaginacao(tipo, campeonatoId, paginaInfo, termo) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`btn_camp_lista_${tipo}_${campeonatoId}_anterior`)
+      .setLabel('◀ Anterior').setStyle(ButtonStyle.Secondary).setDisabled(!paginaInfo.temAnterior),
+    new ButtonBuilder()
+      .setCustomId(`btn_camp_lista_${tipo}_${campeonatoId}_proxima`)
+      .setLabel('Próxima ▶').setStyle(ButtonStyle.Secondary).setDisabled(!paginaInfo.temProxima),
+    new ButtonBuilder()
+      .setCustomId(`btn_camp_lista_${tipo}_${campeonatoId}_buscar`)
+      .setLabel(termo ? `🔎 Busca: ${termo.slice(0, 30)}` : '🔎 Buscar').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`btn_camp_lista_${tipo}_${campeonatoId}_limpar`)
+      .setLabel('Limpar busca').setStyle(ButtonStyle.Secondary).setDisabled(!termo)
+  );
+}
+
+function rodapeLista(paginaInfo, totalGeral, termo) {
+  const filtro = termo ? ` · filtro "${termo}": ${paginaInfo.total} de ${totalGeral}` : '';
+  return `Página ${paginaInfo.pagina}/${paginaInfo.totalPaginas} · mostrando ${paginaInfo.inicio}–${paginaInfo.fim} de ${paginaInfo.total}${filtro}`;
+}
+
+async function onBotaoFerramentas(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('btn_camp_ferramentas_', '');
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) return interaction.reply({ content: 'Campeonato não encontrado.', flags: 64 });
+  const antes = campeonato.checkinConfig?.antesMin ?? 30;
+  const tolerancia = campeonato.checkinConfig?.toleranciaMin ?? 5;
+  return interaction.reply({
+    embeds: [{
+      title: `🧰 Ferramentas — ${campeonato.nome}`,
+      description: [
+        `⏱️ **Check-in:** abre ${antes} min antes, tolerância de ${tolerancia} min.`,
+        '👥 **Gerenciar Times** no painel lista todos os times com busca e páginas.',
+        '🔗 **Vincular manual:** jogador de WhatsApp passa a operar pelo Discord, histórico preservado.',
+        '🧾 **Auditoria:** quem fez o quê neste campeonato, com data e hora.'
+      ].join('\n'),
+      color: 0xFF8C00
+    }],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`btn_camp_lista_alertas_${campeonatoId}_abrir`).setLabel('⚠️ Fila completa').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`btn_camp_lista_partidas_${campeonatoId}_abrir`).setLabel('🎮 Partidas').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`btn_camp_checkin_config_${campeonatoId}`).setLabel('⏱️ Janela de check-in').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`btn_camp_vincular_manual_${campeonatoId}`).setLabel('🔗 Vincular manual').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`btn_camp_lista_auditoria_${campeonatoId}_abrir`).setLabel('🧾 Auditoria').setStyle(ButtonStyle.Secondary)
+    )],
+    flags: 64
+  });
+}
+
+async function renderizarListaOrganizador(interaction, campeonatoId, tipo, { atualizar = true } = {}) {
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) {
+    const payload = { content: 'Campeonato não encontrado.', embeds: [], components: [] };
+    return atualizar ? interaction.update(payload) : interaction.reply({ ...payload, flags: 64 });
+  }
+  const estado = estadoLista(interaction, campeonatoId, tipo);
+  let titulo;
+  let linhas;
+  let totalGeral;
+  let paginaInfo;
+  let selectRow = null;
+
+  if (tipo === 'times') {
+    const times = await Time.find({ campeonatoId }).sort({ criadoEm: 1 }).lean();
+    totalGeral = times.length;
+    const filtrados = filtrarPorTermo(times, estado.termo, (time) => [
+      time.nome,
+      ...(time.jogadores || []).flatMap((j) => [j.nickSnapshot, j.nome])
+    ].filter(Boolean).join(' '));
+    paginaInfo = paginarLista(filtrados, estado.pagina, 10);
+    estado.pagina = paginaInfo.pagina;
+    titulo = `👥 Times — ${campeonato.nome}`;
+    linhas = paginaInfo.itens.map((time, i) => {
+      const jogadores = (time.jogadores || []).map((j) => rotuloJogadorPainel(j)).join(', ') || 'Sem jogadores';
+      const status = time.statusInscricao === 'PENDENTE_REVISAO' ? ' · 📝 pendente de revisão'
+        : time.statusInscricao === 'RECUSADA' ? ' · 🚫 recusada' : '';
+      return `${paginaInfo.inicio + i}. **${time.nome || 'Sem nome'}**${status} — ${jogadores}`;
+    });
+    if (paginaInfo.itens.length) {
+      selectRow = new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`select_camp_time_acao_${campeonatoId}`)
+          .setPlaceholder('Selecione um time desta página para gerenciar')
+          .addOptions(paginaInfo.itens.map((time) => ({
+            label: String(time.nome || 'Sem nome').slice(0, 100),
+            value: String(time._id),
+            description: `${time.jogadores?.length || 0} jogador(es)`.slice(0, 100)
+          })))
+      );
+    }
+  } else if (tipo === 'partidas') {
+    const [partidas, times] = await Promise.all([
+      Partida.find({ campeonatoId }).sort({ rodada: 1, criadoEm: 1 }).lean(),
+      Time.find({ campeonatoId }).lean()
+    ]);
+    const timesPorId = new Map(times.map((time) => [String(time._id), time]));
+    const decoradas = partidas.map((partida) => ({
+      partida,
+      nomeA: timesPorId.get(String(partida.timeA))?.nome || 'A definir',
+      nomeB: timesPorId.get(String(partida.timeB))?.nome || 'A definir'
+    }));
+    totalGeral = decoradas.length;
+    const filtradas = filtrarPorTermo(decoradas, estado.termo, (item) =>
+      `${item.nomeA} ${item.nomeB} ${item.partida.fase} ${item.partida.status}`);
+    paginaInfo = paginarLista(filtradas, estado.pagina, 10);
+    estado.pagina = paginaInfo.pagina;
+    titulo = `🎮 Partidas — ${campeonato.nome}`;
+    linhas = paginaInfo.itens.map((item, i) => {
+      const status = String(item.partida.status || '').replace(/_/g, ' ').toLowerCase();
+      const checkA = item.partida.checkIns?.timeA?.fez ? '✅' : '❳';
+      const checkB = item.partida.checkIns?.timeB?.fez ? '✅' : '❳';
+      return `${paginaInfo.inicio + i}. **${rotuloFasePainel(item.partida, campeonato, times.length)}** — ${item.nomeA} ${checkA} x ${checkB} ${item.nomeB} · ${status}`;
+    });
+  } else if (tipo === 'alertas') {
+    const [times, partidas, ajudas] = await Promise.all([
+      Time.find({ campeonatoId }).lean(),
+      Partida.find({ campeonatoId }).lean(),
+      AjudaCampeonato.find({ campeonatoId, status: 'ABERTA' }).lean().catch(() => [])
+    ]);
+    const { alertas } = resumoTorre({ campeonato, times, partidas, ajudas });
+    totalGeral = alertas.length;
+    const filtrados = filtrarPorTermo(alertas, estado.termo, (alerta) => `${alerta.titulo} ${alerta.detalhe}`);
+    paginaInfo = paginarLista(filtrados, estado.pagina, 5);
+    estado.pagina = paginaInfo.pagina;
+    titulo = `⚠️ Fila completa — ${campeonato.nome}`;
+    linhas = paginaInfo.itens.map((alerta, i) =>
+      `${paginaInfo.inicio + i}. ${alerta.titulo}\n   ${alerta.detalhe}`);
+    if (!alertas.length) linhas = ['✅ Nada travado agora.'];
+  } else if (tipo === 'auditoria') {
+    const registros = await AuditoriaOrganizador.find({ campeonatoId })
+      .sort({ criadoEm: -1 }).limit(500).lean();
+    totalGeral = registros.length;
+    const filtrados = filtrarPorTermo(registros, estado.termo, (registro) =>
+      `${registro.acao} ${registro.atorId} ${registro.detalhes || ''}`);
+    paginaInfo = paginarLista(filtrados, estado.pagina, 10);
+    estado.pagina = paginaInfo.pagina;
+    titulo = `🧾 Auditoria — ${campeonato.nome}`;
+    linhas = paginaInfo.itens.map((registro) => formatarLinhaAuditoria(registro));
+    if (!registros.length) linhas = ['Nenhuma ação registrada ainda neste campeonato.'];
+  } else {
+    const payload = { content: 'Lista desconhecida.', embeds: [], components: [] };
+    return atualizar ? interaction.update(payload) : interaction.reply({ ...payload, flags: 64 });
+  }
+
+  const payload = {
+    content: null,
+    embeds: [{
+      title: titulo,
+      description: limitarTextoPainel(linhas.length ? linhas : ['Nada encontrado com esse filtro.'], 3800),
+      color: 0x00C2FF,
+      footer: { text: rodapeLista(paginaInfo, totalGeral, estado.termo) }
+    }],
+    components: [
+      ...(selectRow ? [selectRow] : []),
+      botoesPaginacao(tipo, campeonatoId, paginaInfo, estado.termo)
+    ]
+  };
+  return atualizar ? interaction.update(payload) : interaction.reply({ ...payload, flags: 64 });
+}
+
+async function onBotaoListaOrganizador(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const match = interaction.customId.match(/^btn_camp_lista_(times|partidas|alertas|auditoria|vincular)_([a-f0-9]{24})_(abrir|anterior|proxima|buscar|limpar)$/);
+  if (!match) return interaction.reply({ content: 'Lista inválida.', flags: 64 });
+  const [, tipo, campeonatoId, acao] = match;
+  const estado = estadoLista(interaction, campeonatoId, tipo);
+  if (acao === 'buscar') {
+    const modal = new ModalBuilder()
+      .setCustomId(`modal_camp_lista_busca_${tipo}_${campeonatoId}`)
+      .setTitle('Buscar na lista');
+    const campo = new TextInputBuilder()
+      .setCustomId('termo_busca')
+      .setLabel('Nome, nick ou palavra (vazio limpa)')
+      .setStyle(TextInputStyle.Short)
+      .setMaxLength(60)
+      .setRequired(false);
+    if (estado.termo) campo.setValue(estado.termo);
+    modal.addComponents(new ActionRowBuilder().addComponents(campo));
+    return interaction.showModal(modal);
+  }
+  if (acao === 'anterior') estado.pagina = Math.max(1, estado.pagina - 1);
+  if (acao === 'proxima') estado.pagina += 1;
+  if (acao === 'limpar') { estado.termo = ''; estado.pagina = 1; }
+  if (acao === 'abrir') estado.pagina = 1;
+  if (tipo === 'vincular') return renderizarVincularManual(interaction, campeonatoId, true);
+  return renderizarListaOrganizador(interaction, campeonatoId, tipo);
+}
+
+async function onSubmitBuscaLista(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const match = interaction.customId.match(/^modal_camp_lista_busca_(times|partidas|alertas|auditoria|vincular)_([a-f0-9]{24})$/);
+  if (!match) return interaction.reply({ content: 'Busca inválida.', flags: 64 });
+  const [, tipo, campeonatoId] = match;
+  const estado = estadoLista(interaction, campeonatoId, tipo);
+  estado.termo = interaction.fields.getTextInputValue('termo_busca').trim().slice(0, 60);
+  estado.pagina = 1;
+  if (tipo === 'vincular') return renderizarVincularManual(interaction, campeonatoId, true);
+  return renderizarListaOrganizador(interaction, campeonatoId, tipo);
+}
+
+// ---------- janela de check-in ----------
+
+async function onBotaoCheckinConfig(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('btn_camp_checkin_config_', '');
+  const campeonato = await Campeonato.findById(campeonatoId).lean();
+  if (!campeonato) return interaction.reply({ content: 'Campeonato não encontrado.', flags: 64 });
+  const modal = new ModalBuilder()
+    .setCustomId(`modal_camp_checkin_config_${campeonatoId}`)
+    .setTitle('Janela de check-in');
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('checkin_antes')
+        .setLabel('Abre quantos min antes? (0–120)')
+        .setStyle(TextInputStyle.Short).setMaxLength(3).setRequired(true)
+        .setValue(String(campeonato.checkinConfig?.antesMin ?? 30))
+    ),
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('checkin_tolerancia')
+        .setLabel('Tolerância após o horário (1–60 min)')
+        .setStyle(TextInputStyle.Short).setMaxLength(2).setRequired(true)
+        .setValue(String(campeonato.checkinConfig?.toleranciaMin ?? 5))
+    )
+  );
+  return interaction.showModal(modal);
+}
+
+async function onSubmitCheckinConfig(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('modal_camp_checkin_config_', '');
+  const validacao = validarCheckinConfig(
+    interaction.fields.getTextInputValue('checkin_antes'),
+    interaction.fields.getTextInputValue('checkin_tolerancia')
+  );
+  if (!validacao.ok) return interaction.reply({ content: `⚠️ ${validacao.erro}`, flags: 64 });
+  const campeonato = await Campeonato.findById(campeonatoId);
+  if (!campeonato) return interaction.reply({ content: 'Campeonato não encontrado.', flags: 64 });
+  const anterior = `${campeonato.checkinConfig?.antesMin ?? 30}+${campeonato.checkinConfig?.toleranciaMin ?? 5}`;
+  campeonato.checkinConfig = { antesMin: validacao.antesMin, toleranciaMin: validacao.toleranciaMin };
+  await campeonato.save();
+  // Janelas que ainda não abriram acompanham a nova configuração; janela
+  // aberta não muda no meio do check-in de ninguém.
+  const partidas = await Partida.find({ campeonatoId, status: 'AGUARDANDO_CHECKIN' });
+  let recalculadas = 0;
+  for (const partida of partidas) {
+    if (!deveRecalcularJanela(partida)) continue;
+    partida.janelaCheckIn = janelaCheckInDe(partida.estimatedStartAt, validacao);
+    partida.lembretesCheckIn = { abertura: false, cincoMin: false, vencimento: false };
+    await partida.save();
+    recalculadas += 1;
+  }
+  await registrarAuditoria({
+    guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+    acao: 'configurar_checkin', alvoTipo: 'campeonato', alvoId: campeonatoId,
+    detalhes: `de ${anterior} para ${validacao.antesMin}+${validacao.toleranciaMin} min; ${recalculadas} janela(s) futura(s) recalculada(s)`
+  });
+  solicitarAtualizacaoPainelOrganizador(campeonatoId);
+  return interaction.reply({
+    content: `⏱️ Check-in configurado: abre **${validacao.antesMin} min antes**, tolerância de **${validacao.toleranciaMin} min**. ${recalculadas} partida(s) com janela futura recalculada(s); janela já aberta não muda.`,
+    flags: 64
+  });
+}
+
+// ---------- vínculo manual/WhatsApp → Discord ----------
+
+function jogadoresManuais(times) {
+  return times.flatMap((time) => (time.jogadores || [])
+    .map((jogador, indice) => ({ time, jogador, indice }))
+    .filter(({ jogador }) => (jogador.origem === 'WHATSAPP'
+      || String(jogador.userId || '').startsWith('MANUAL_WHATSAPP_'))
+      && !jogador.discordVinculadoId));
+}
+
+async function onBotaoVincularManual(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('btn_camp_vincular_manual_', '');
+  return renderizarVincularManual(interaction, campeonatoId, false);
+}
+
+async function renderizarVincularManual(interaction, campeonatoId, atualizar) {
+  const times = await Time.find({ campeonatoId }).sort({ criadoEm: 1 }).lean();
+  const manuais = jogadoresManuais(times);
+  if (!manuais.length) {
+    const payload = { content: 'Nenhum jogador manual/WhatsApp sem vínculo neste campeonato. ✅', components: [] };
+    return atualizar ? interaction.update(payload) : interaction.reply({ ...payload, flags: 64 });
+  }
+  const estado = estadoLista(interaction, campeonatoId, 'vincular');
+  const filtrados = filtrarPorTermo(manuais, estado.termo, ({ time, jogador }) =>
+    `${time.nome || ''} ${jogador.nickSnapshot || ''} ${jogador.nome || ''}`);
+  const paginaInfo = paginarLista(filtrados, estado.pagina, 25);
+  estado.pagina = paginaInfo.pagina;
+  const payload = {
+    content: `🔗 **Vincular jogador manual ao Discord** — ${manuais.length} sem vínculo. Escolha o jogador (telefone nunca é exibido):`,
+    components: [
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`select_camp_vincular_jogador_${campeonatoId}`)
+          .setPlaceholder('Jogador manual/WhatsApp')
+          .addOptions(paginaInfo.itens.map(({ time, jogador, indice }) => ({
+            label: String(jogador.nickSnapshot || jogador.nome || 'Jogador').slice(0, 100),
+            value: `${time._id}:${indice}`,
+            description: `Time ${time.nome || 'sem nome'}`.slice(0, 100)
+          })))
+      ),
+      botoesPaginacao('vincular', campeonatoId, paginaInfo, estado.termo)
+    ]
+  };
+  return atualizar ? interaction.update(payload) : interaction.reply({ ...payload, flags: 64 });
+}
+
+async function onSelectVincularJogador(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('select_camp_vincular_jogador_', '');
+  const [timeId, indiceBruto] = String(interaction.values[0]).split(':');
+  const time = await Time.findById(timeId).lean();
+  const jogador = time?.jogadores?.[Number(indiceBruto)];
+  if (!time || !jogador || String(time.campeonatoId) !== String(campeonatoId)) {
+    return interaction.update({ content: 'Jogador não encontrado — abra o vínculo de novo.', components: [] });
+  }
+  vinculosPendentes.set(`${interaction.user.id}:${campeonatoId}`, tocarSessao({
+    campeonatoId, timeId, indice: Number(indiceBruto),
+    nick: jogador.nickSnapshot || jogador.nome || 'Jogador',
+    nomeTime: time.nome || 'Time',
+    telefone: jogador.telefone || String(jogador.userId || '').replace('MANUAL_WHATSAPP_', '')
+  }));
+  return interaction.update({
+    content: `🔗 Vincular **${jogador.nickSnapshot || jogador.nome}** (time ${time.nome || 'sem nome'}) a qual conta do Discord?`,
+    components: [new ActionRowBuilder().addComponents(
+      new UserSelectMenuBuilder()
+        .setCustomId(`select_camp_vincular_usuario_${campeonatoId}`)
+        .setPlaceholder('Conta do Discord do jogador')
+        .setMinValues(1).setMaxValues(1)
+    )]
+  });
+}
+
+async function onSelectVincularUsuario(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('select_camp_vincular_usuario_', '');
+  const pendente = vinculosPendentes.get(`${interaction.user.id}:${campeonatoId}`);
+  if (!pendente || sessaoExpirada(pendente)) {
+    vinculosPendentes.delete(`${interaction.user.id}:${campeonatoId}`);
+    return interaction.update({ content: '⏰ Este vínculo expirou. Abra **Ferramentas → Vincular manual** de novo.', components: [] });
+  }
+  pendente.discordUserId = interaction.values[0];
+  tocarSessao(pendente);
+  return interaction.update({
+    content: [
+      `🔗 Confirmar vínculo?`,
+      `**${pendente.nick}** (time ${pendente.nomeTime}, hoje manual/WhatsApp) passa a ser <@${pendente.discordUserId}> neste campeonato.`,
+      'Histórico, time e telefone de contato são preservados. Se a conta já estiver inscrita, o vínculo é recusado.'
+    ].join('\n'),
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`btn_camp_vincular_confirmar_${campeonatoId}`).setLabel('✅ Confirmar vínculo').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`btn_camp_vincular_cancelar_${campeonatoId}`).setLabel('Cancelar').setStyle(ButtonStyle.Secondary)
+    )]
+  });
+}
+
+async function onConfirmarVincularManual(interaction) {
+  if (!temPermissaoOrganizador(interaction.member)) {
+    return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
+  }
+  const campeonatoId = interaction.customId.replace('btn_camp_vincular_confirmar_', '');
+  const chave = `${interaction.user.id}:${campeonatoId}`;
+  const pendente = vinculosPendentes.get(chave);
+  if (!pendente || sessaoExpirada(pendente) || !pendente.discordUserId) {
+    vinculosPendentes.delete(chave);
+    return interaction.update({ content: '⏰ Este vínculo expirou. Abra **Ferramentas → Vincular manual** de novo.', components: [] });
+  }
+  try {
+    const { jaVinculado } = await vincularManualAoDiscord({
+      timeId: pendente.timeId,
+      telefone: pendente.telefone,
+      discordUserId: pendente.discordUserId,
+      organizadorId: interaction.user.id
+    });
+    vinculosPendentes.delete(chave);
+    if (!jaVinculado) {
+      await registrarAuditoria({
+        guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+        acao: 'vincular_manual', alvoTipo: 'time', alvoId: pendente.timeId,
+        detalhes: `${pendente.nick} (${pendente.nomeTime}) vinculado ao Discord`
+      });
+    }
+    solicitarAtualizacaoPainelOrganizador(campeonatoId);
+    return interaction.update({
+      content: jaVinculado
+        ? `ℹ️ **${pendente.nick}** já estava vinculado a <@${pendente.discordUserId}>. Nada mudou.`
+        : `✅ **${pendente.nick}** vinculado a <@${pendente.discordUserId}>. Agora ele confirma check-in e aparece como Discord; histórico preservado.`,
+      components: []
+    });
+  } catch (error) {
+    if (error instanceof InscricaoError) {
+      return interaction.update({ content: `⚠️ ${error.message}`, components: [] });
+    }
+    throw error;
+  }
+}
+
+async function onCancelarVincularManual(interaction) {
+  const campeonatoId = interaction.customId.replace('btn_camp_vincular_cancelar_', '');
+  vinculosPendentes.delete(`${interaction.user.id}:${campeonatoId}`);
+  return interaction.update({ content: 'Vínculo cancelado — nada mudou.', components: [] });
+}
+
+
 async function onGerenciarParticipantes(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return safeReply(interaction, { content: 'Apenas @OrganizadorCamps.', flags: 64 });
   }
   const match = interaction.customId.match(/^btn_(?:camp_)?gerenciar_(?:participantes|times)_([a-f0-9]{24})$/);
   if (!match) return safeReply(interaction, { content: 'ID inválido.', flags: 64 });
-  const campeonatoId = match[1];
-  
-  const campeonato = await Campeonato.findById(campeonatoId).lean();
-  if (!campeonato) {
-    return safeReply(interaction, { content: 'Campeonato não encontrado.', flags: 64 });
-  }
-  
-  const isSolo = campeonato.modo === '1v1';
-  const participantes = await Time.find({ campeonatoId }).lean();
-  
-  if (!participantes.length) {
-    return safeReply(interaction, { content: 'Nenhum participante cadastrado.', flags: 64 });
-  }
-  
-  const linhas = participantes.map((p, i) => {
-    const jogadores = (p.jogadores || []).map(j => {
-      if (j.origem === 'WHATSAPP' || String(j.userId || '').startsWith('MANUAL_WHATSAPP_')) {
-        return j.nickSnapshot || '—';
-      }
-      return `<@${j.userId}>`;
-    }).join(', ') || 'Sem jogadores';
-    const capitao = p.jogadores?.[0];
-    const checkinStatus = capitao ? '❳' : '—'; // TODO: real check-in status
-    return `${i + 1}. ${checkinStatus} **${p.nome || 'Sem nome'}** (${isSolo ? 'Jogador' : 'Time'}) — ${jogadores}`;
-  }).join('\n');
-  
-  const opcoes = participantes.slice(0, 25).map(p => ({
-    label: p.nome || 'Sem nome',
-    value: String(p._id),
-    description: `${p.jogadores?.length || 0} jogador(es)`
-  }));
-  
-  const select = new StringSelectMenuBuilder()
-    .setCustomId('select_camp_time_acao_' + campeonatoId)
-    .setPlaceholder('Selecione um participante para gerenciar')
-    .addOptions(opcoes);
-  
-  const payload = {
-    embeds: [{
-      title: isSolo ? '👤 ABA - PARTICIPANTES (Duelos)' : '👥 ABA - PARTICIPANTES (Times)',
-      description: linhas,
-      color: 0x00FF00,
-      footer: { text: `Total: ${participantes.length} ${isSolo ? 'jogador(es)' : 'time(s)'}` }
-    }],
-    components: [new ActionRowBuilder().addComponents(select)]
-  };
-  
-  return safeReply(interaction, {
-    content: 'Painel de participantes exibido apenas para você.',
-    embeds: payload.embeds,
-    components: payload.components,
-    flags: 64
-  });
+  const estado = estadoLista(interaction, match[1], 'times');
+  estado.pagina = 1;
+  estado.termo = '';
+  return renderizarListaOrganizador(interaction, match[1], 'times', { atualizar: false });
 }
 
 // Legacy alias
@@ -3673,6 +4192,11 @@ async function onConfirmarGerarBracket(interaction) {
       await publicarPartidaDiscord(partida._id, interaction.client);
     }
 
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+      acao: 'gerar_partidas', alvoTipo: 'campeonato', alvoId: campeonatoId,
+      detalhes: `${partidasExistentes.length} partida(s), ${totalTimes} time(s)`
+    });
     const canaisFases = fasesDoFormato(formato, totalTimes, partidasExistentes)
       .map((fase) => `<#${campeonato.canais?.fases?.[fase.key]}>`)
       .join(', ');
@@ -3799,6 +4323,13 @@ async function onConfirmarWO(interaction) {
       return interaction.update({ content: `Este caso vai para revisão do organizador: ${decisaoWO.motivo}`, components: [] });
     }
     await registrarWO({ partidaId, timeVencedorId, motivo: decisaoWO.motivo || 'Adversário não compareceu', declaranteId: interaction.user.id, juiz: ehOrganizador });
+    if (ehOrganizador) {
+      await registrarAuditoria({
+        guildId: interaction.guildId, campeonatoId: partidaWO.campeonatoId, atorId: interaction.user.id,
+        acao: 'registrar_wo', alvoTipo: 'partida', alvoId: partidaId,
+        detalhes: `${timeAWO?.nome || 'Time A'} x ${timeBWO?.nome || 'Time B'}`
+      });
+    }
     wosPendentes.delete(chave);
     return interaction.update({ content: '✅ W.O. registrado para o seu time.', components: [] });
   } catch (error) {
@@ -4077,6 +4608,11 @@ async function onBotaoFinalizar(interaction) {
     const camp = await Campeonato.findById(cid);
     if (!camp) return interaction.editReply({ content: 'Campeonato não encontrado.' });
     const r = await finalizarCampeonato({ campeonatoId: cid });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: cid, atorId: interaction.user.id,
+      acao: 'finalizar_campeonato', alvoTipo: 'campeonato', alvoId: cid,
+      detalhes: r.vencedor?.nome ? `campeão ${r.vencedor.nome}` : null
+    });
     await notificarCampeao({
       campeonatoId: cid,
       vencedor: { capitaoId: r.vencedor.id, nome: r.vencedor.nome },
@@ -4134,6 +4670,10 @@ async function onSubmitCancelarCampeonato(interaction) {
   await interaction.deferReply({ flags: 64 });
   try {
     await cancelarCampeonato({ campeonatoId: cid, executadoPor: interaction.user.id });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: cid, atorId: interaction.user.id,
+      acao: 'cancelar_campeonato', alvoTipo: 'campeonato', alvoId: cid, detalhes: motivo
+    });
     return interaction.editReply(embedCancelamentoConfirmado({ motivo }));
   } catch (error) {
     if (error instanceof AdminError) return interaction.editReply({ content: error.message });
@@ -4154,6 +4694,10 @@ async function onBotaoReabrir(interaction) {
   await interaction.deferReply({ flags: 64 });
   try {
     await reabrirCampeonato({ campeonatoId: cid, executadoPor: interaction.user.id });
+    await registrarAuditoria({
+      guildId: interaction.guildId, campeonatoId: cid, atorId: interaction.user.id,
+      acao: 'reabrir_campeonato', alvoTipo: 'campeonato', alvoId: cid
+    });
     return interaction.editReply(embedReaberturaConfirmada());
   } catch (error) {
     if (error instanceof AdminError) return interaction.editReply({ content: error.message });
@@ -4434,9 +4978,9 @@ async function onConfigSelect(interaction) {
   }
   const customId = interaction.customId;
   const valor = interaction.values[0];
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
+  const selecao = obterSelecaoCriacao(interaction.user.id);
   if (!selecao) {
-    return interaction.update({ content: 'Sessao expirou. Clique em Criar Evento de novo.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   if (customId === 'modal_config_modo') {
     selecao.modo = valor;
@@ -4559,8 +5103,8 @@ async function onConfigSelect(interaction) {
 
 async function onSubmitLimite(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) return interaction.reply({ content: 'Apenas @OrganizadorCamps.', flags: 64 });
-  const selecao = selecaoRanks.get(`camp:selecao:${interaction.user.id}`);
-  if (!selecao) return interaction.reply({ content: 'Sessao expirou. Clique em Criar Evento de novo.', flags: 64 });
+  const selecao = obterSelecaoCriacao(interaction.user.id);
+  if (!selecao) return interaction.reply({ ...payloadSessaoCriacaoExpirada(), flags: 64 });
   const limite = Number(interaction.fields.getTextInputValue('limite_inscricoes').trim());
   const ehPotencia2 = Number.isInteger(limite) && limite > 0 && (limite & (limite - 1)) === 0;
   if (!ehPotencia2 || limite < 4) {
@@ -4645,7 +5189,10 @@ async function onExcluirTime(interaction) {
   if (!time) {
     return safeReply(interaction, { content: 'Time nao encontrado.', flags: 64 });
   }
-  console.log('[Time] excluido', time._id, 'campeonatoId', campeonatoId);
+  await registrarAuditoria({
+    guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+    acao: 'excluir_time', alvoTipo: 'time', alvoId: timeId, detalhes: time.nome || null
+  });
   solicitarAtualizacaoPainelOrganizador(campeonatoId);
   return safeReply(interaction, { content: `Time **${time.nome || 'Sem nome'}** excluido.`, flags: 64 });
 }
@@ -4662,10 +5209,10 @@ async function onConfigSimultaneo(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   cfg.simultaneo = cfg.simultaneo === false;
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return interaction.update(buildConfigPanel(userId));
 }
 
@@ -4693,9 +5240,9 @@ async function onConfigModo(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
 
   const select = new StringSelectMenuBuilder()
@@ -4722,9 +5269,9 @@ async function onSelectConfigModo(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   const modoSelecionado = interaction.values[0];
   const modosMapeados = { duelos: '1v1', duplas: '2v2', squad: '4v4' };
@@ -4737,7 +5284,7 @@ async function onSelectConfigModo(interaction) {
     cfg.tipoDupla = null;
   }
   cfg.formato = null;
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onSelectConfigModo');
 }
 
@@ -4746,15 +5293,15 @@ async function onSelectConfigRanks(interaction) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.reply({ content: 'Sessão expirada.', flags: 64 });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   const ranksValidos = new Set(config.ranks.map((rank) => rank.key));
   const ranksSelecionados = interaction.values.filter((rank) => ranksValidos.has(rank));
   if (!ranksSelecionados.length || ranksSelecionados.length > 8) {
     return atualizarPainelConfig(interaction, userId, 'onSelectConfigRanks');
   }
   cfg.ranksSelecionados = ranksSelecionados;
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onSelectConfigRanks');
 }
 
@@ -4763,8 +5310,8 @@ async function onSelectConfigSimultaneo(interaction) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.reply({ content: 'Sessão expirada.', flags: 64 });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   const escolha = interaction.values[0];
   if (escolha === 'sequenciais' || escolha === 'false') {
     cfg.simultaneo = false;
@@ -4774,7 +5321,7 @@ async function onSelectConfigSimultaneo(interaction) {
       : escolha === 'simultaneas-nenhuma' ? 'nenhuma'
       : 'semi-final';
   }
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onSelectConfigSimultaneo');
 }
 
@@ -4783,14 +5330,14 @@ async function onSelectConfigEntrada(interaction) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.reply({ content: 'Sessão expirada.', flags: 64 });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   cfg.baseadoEmInscricoes = ['true', 'ilimitados'].includes(interaction.values[0]);
   if (cfg.baseadoEmInscricoes) {
     cfg.formato = null;
     cfg.limiteInscricoes = null;
   }
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onSelectConfigEntrada');
 }
 
@@ -4799,8 +5346,8 @@ async function onConfigContinuar(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   if (!cfg.modo || !cfg.ranksSelecionados?.length || typeof cfg.baseadoEmInscricoes !== 'boolean') {
     return interaction.update({
       ...buildConfigPanel(userId),
@@ -4813,10 +5360,10 @@ async function onConfigContinuar(interaction) {
     // Fluxo rápido: inscrições ilimitadas usa o formato padrão e não exige a etapa 2.
     cfg.formato = cfg.formato || 'single';
     if (modoPermiteTipoDupla(cfg.modo)) cfg.tipoDupla = cfg.tipoDupla || 'FIXA';
-    configPainel.set(`camp:config:${userId}`, cfg);
+    salvarSessaoConfig(userId, cfg);
     return onConfigCriar(interaction);
   }
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onConfigContinuar');
 }
 
@@ -4825,10 +5372,10 @@ async function onConfigVoltar(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   cfg.etapa = 'geral';
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return atualizarPainelConfig(interaction, userId, 'onConfigVoltar');
 }
 
@@ -4837,8 +5384,8 @@ async function onConfigTipoDupla(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
-  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  const cfg = obterSessaoConfig(userId);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   if (!modoPermiteTipoDupla(cfg.modo)) {
     return interaction.update({ content: 'Fixa ou sorteada só se aplica a modos de equipe.', ...buildConfigPanel(userId) });
   }
@@ -4860,19 +5407,19 @@ async function onSelectConfigTipoDupla(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
-  const cfg = configPainel.get(`camp:config:${interaction.user.id}`);
-  if (!cfg) return interaction.reply({ content: 'Sessão expirada.', flags: 64 });
+  const cfg = obterSessaoConfig(interaction.user.id);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   const tipoDupla = interaction.values[0];
   if (!modoPermiteTipoDupla(cfg.modo) || !['FIXA', 'SORTEADA'].includes(tipoDupla)) {
     return interaction.reply({ content: 'Escolha inválida para o modo selecionado.', flags: 64 });
   }
   cfg.tipoDupla = tipoDupla;
-  configPainel.set(`camp:config:${interaction.user.id}`, cfg);
+  salvarSessaoConfig(interaction.user.id, cfg);
   return atualizarPainelConfig(interaction, interaction.user.id, 'onSelectConfigTipoDupla');
 }
 
 function buildRanksScreen(userId) {
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   const selecionados = cfg?.ranksSelecionados || [];
   const linhas = config.ranks
     .map((r) => `${selecionados.includes(r.key) ? '✅' : '▫️'} ${r.emoji} ${r.label}`)
@@ -4901,7 +5448,7 @@ async function onConfigRanks(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg || !cfg.modo) {
     return interaction.update({ content: 'Escolha o modo primeiro.', embeds: [], components: [] });
   }
@@ -4914,16 +5461,16 @@ async function onConfigRankToggle(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   const rank = interaction.customId.replace('btn_config_rank_toggle_', '');
   cfg.ranksSelecionados = cfg.ranksSelecionados || [];
   const idx = cfg.ranksSelecionados.indexOf(rank);
   if (idx >= 0) cfg.ranksSelecionados.splice(idx, 1);
   else cfg.ranksSelecionados.push(rank);
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return diagUpdate('onConfigRankToggle', t0, interaction, buildRanksScreen(userId));
 }
 
@@ -4933,9 +5480,9 @@ async function onConfigRankConfirmar(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   console.log('[Diag Campeonato] ranks confirmados:', { ranksSelecionados: cfg.ranksSelecionados });
   if (!cfg.ranksSelecionados?.length) {
@@ -4959,7 +5506,7 @@ async function onConfigEntrada(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg || !cfg.modo) {
     return interaction.update({ content: 'Escolha o modo primeiro.', embeds: [], components: [] });
   }
@@ -4986,9 +5533,9 @@ async function onConfigEntradaEscolha(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
 
   const customId = interaction.customId;
@@ -5000,7 +5547,7 @@ async function onConfigEntradaEscolha(interaction) {
   } else if (customId === 'btn_config_entrada_voltar') {
     return diagUpdate('onConfigEntradaEscolha(voltar)', t0, interaction, buildConfigPanel(userId));
   }
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return diagUpdate('onConfigEntradaEscolha', t0, interaction, buildConfigPanel(userId));
 }
 
@@ -5009,7 +5556,7 @@ async function onConfigFormato(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg || cfg.baseadoEmInscricoes !== false) {
     return interaction.update({ content: 'Disponível apenas quando "Definir limite de times".', embeds: [], components: [] });
   }
@@ -5022,9 +5569,9 @@ async function onSelectConfigFormato(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg) {
-    return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+    return interaction.update(payloadSessaoCriacaoExpirada());
   }
   const formato = interaction.values[0];
   if (cfg.etapa !== 'avancado'
@@ -5040,7 +5587,7 @@ async function onSelectConfigFormato(interaction) {
     });
   }
   cfg.formato = formato;
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   return diagUpdate('onSelectConfigFormato', t0, interaction, buildConfigPanel(userId));
 }
 
@@ -5048,7 +5595,7 @@ async function onConfigLimite(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
-  const cfg = configPainel.get(`camp:config:${interaction.user.id}`);
+  const cfg = obterSessaoConfig(interaction.user.id);
   if (!cfg || cfg.etapa !== 'avancado' || cfg.baseadoEmInscricoes !== false) {
     return interaction.reply({ content: 'O limite só está disponível quando "Definir limite de times" está selecionado.', flags: 64 });
   }
@@ -5070,7 +5617,7 @@ async function onSubmitConfigLimite(interaction) {
     return interaction.reply({ content: 'Sem permissao.', flags: 64 });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg || cfg.etapa !== 'avancado' || cfg.baseadoEmInscricoes !== false) {
     return interaction.reply({ content: 'A configuração expirou ou não permite definir limite.', flags: 64 });
   }
@@ -5083,7 +5630,7 @@ async function onSubmitConfigLimite(interaction) {
   const formatoAnterior = cfg.formato;
   cfg.limiteInscricoes = limite;
   if (cfg.formato && limite < minimoTimesFormato(cfg.formato)) cfg.formato = null;
-  configPainel.set(`camp:config:${userId}`, cfg);
+  salvarSessaoConfig(userId, cfg);
   const painel = buildConfigPanel(userId);
   if (formatoAnterior && !cfg.formato) {
     painel.content = `🔴 ${formatoAnterior} exige no mínimo ${minimoTimesFormato(formatoAnterior)} times. Escolha um limite compatível ou outro formato.`;
@@ -5096,7 +5643,7 @@ async function onConfigCriar(interaction) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
   const userId = interaction.user.id;
-  const cfg = configPainel.get(`camp:config:${userId}`);
+  const cfg = obterSessaoConfig(userId);
   if (!cfg || !isConfigComplete(cfg)) {
     return interaction.update({ content: 'Configuração incompleta.', embeds: [], components: [] });
   }
@@ -5180,10 +5727,10 @@ async function onConfigCriarConfirmado(interaction) {
   if (!temPermissaoOrganizador(interaction.member)) {
     return interaction.update({ content: 'Sem permissao.', embeds: [], components: [] });
   }
-  const cfg = configPainel.get(`camp:config:${interaction.user.id}`);
-  if (!cfg) return interaction.update({ content: 'Sessão expirada.', embeds: [], components: [] });
+  const cfg = obterSessaoConfig(interaction.user.id);
+  if (!cfg) return interaction.update(payloadSessaoCriacaoExpirada());
   cfg.confirmacaoDuracao = chaveConfirmacaoDuracao(cfg);
-  configPainel.set(`camp:config:${interaction.user.id}`, cfg);
+  salvarSessaoConfig(interaction.user.id, cfg);
   return onConfigCriar(interaction);
 }
 
@@ -5240,7 +5787,10 @@ async function onExcluirJogador(interaction) {
     await Time.findByIdAndDelete(time._id);
     console.log('[Time] excluido por ficar vazio apos remover jogador', time._id);
   }
-  console.log('[Jogador] excluido', jogadorId, 'do time', time._id);
+  await registrarAuditoria({
+    guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+    acao: 'excluir_jogador', alvoTipo: 'time', alvoId: timeId, detalhes: time.nome || null
+  });
   solicitarAtualizacaoPainelOrganizador(campeonatoId);
   return safeReply(interaction, { content: 'Jogador excluido do time.', flags: 64 });
 }
@@ -5276,7 +5826,10 @@ async function onTrocarCapitao(interaction) {
     return safeReply(interaction, { content: 'Time nao encontrado.', flags: 64 });
   }
   selecoesJogadoresTime.delete(chaveSelecao);
-  console.log('[Capitao] trocado para', novoCapitaoId, 'no time', time._id);
+  await registrarAuditoria({
+    guildId: interaction.guildId, campeonatoId, atorId: interaction.user.id,
+    acao: 'trocar_capitao', alvoTipo: 'time', alvoId: timeId, detalhes: time.nome || null
+  });
   solicitarAtualizacaoPainelOrganizador(campeonatoId);
   return safeReply(interaction, { content: 'Capitão trocado com sucesso.', flags: 64 });
 }
@@ -5376,6 +5929,16 @@ function register(registry) {
   registry.button(/^btn_cancelar_fechar_inscricoes_[a-f0-9]{24}$/, onCancelarFecharInscricoes);
   registry.button(/^btn_gerenciar_participantes_[a-f0-9]{24}$/, onGerenciarTimes);
   registry.button(/^btn_camp_gerenciar_times_[a-f0-9]{24}$/, onGerenciarTimes); // legacy
+  registry.button(/^btn_camp_ferramentas_[a-f0-9]{24}$/, onBotaoFerramentas);
+  registry.button(/^btn_camp_lista_(times|partidas|alertas|auditoria|vincular)_[a-f0-9]{24}_(abrir|anterior|proxima|buscar|limpar)$/, onBotaoListaOrganizador);
+  registry.modal(/^modal_camp_lista_busca_(times|partidas|alertas|auditoria|vincular)_[a-f0-9]{24}$/, onSubmitBuscaLista);
+  registry.button(/^btn_camp_checkin_config_[a-f0-9]{24}$/, onBotaoCheckinConfig);
+  registry.modal(/^modal_camp_checkin_config_[a-f0-9]{24}$/, onSubmitCheckinConfig);
+  registry.button(/^btn_camp_vincular_manual_[a-f0-9]{24}$/, onBotaoVincularManual);
+  registry.select(/^select_camp_vincular_jogador_[a-f0-9]{24}$/, onSelectVincularJogador);
+  registry.select(/^select_camp_vincular_usuario_[a-f0-9]{24}$/, onSelectVincularUsuario);
+  registry.button(/^btn_camp_vincular_confirmar_[a-f0-9]{24}$/, onConfirmarVincularManual);
+  registry.button(/^btn_camp_vincular_cancelar_[a-f0-9]{24}$/, onCancelarVincularManual);
   registry.button(/^btn_camp_editar_config_[a-f0-9]{24}$/, onAbrirEdicaoCampeonato);
   registry.button(/^btn_camp_editar_dados_[a-f0-9]{24}$/, (interaction) => onAbrirModalEdicao(interaction, 'dados'));
   registry.button(/^btn_camp_editar_avancado_[a-f0-9]{24}$/, (interaction) => onAbrirModalEdicao(interaction, 'avancado'));
@@ -5413,6 +5976,8 @@ function register(registry) {
   registry.button('btn_camp_broadcast', onBotaoBroadcast);
   registry.select('select_camp_broadcast_publico', onSelectPublicoBroadcast);
   registry.modal(/^modal_camp_broadcast(_[a-z_]+)?$/, onSubmitBroadcast);
+  registry.button(/^btn_camp_broadcast_confirmar_[a-f0-9]{24}$/, onConfirmarBroadcast);
+  registry.button(/^btn_camp_broadcast_cancelar_[a-f0-9]{24}$/, onCancelarBroadcast);
   registry.button(/^btn_camp_ajuda_[a-f0-9]{24}$/, onBotaoAjudaCampeonato);
   registry.modal(/^modal_camp_ajuda_[a-f0-9]{24}$/, onSubmitAjudaCampeonato);
   registry.button(/^btn_camp_finalizar_[a-f0-9]{24}$/, onBotaoFinalizar);
