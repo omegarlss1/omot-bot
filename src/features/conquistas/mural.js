@@ -1,4 +1,4 @@
-// Tela do Mural de Conquistas na ficha do perfil: a página do álbum é a
+// Tela do Álbum de Conquistas na ficha do perfil: a página do álbum é a
 // vitrine visual e, junto dela, o texto diz direto o que o membro já
 // cumpriu (nome + resumo + xN) e o que ainda falta — sem clicar em nada
 // para descobrir o que a conquista fala (decisão de Alex, 20/12/2026).
@@ -67,14 +67,14 @@ function montarTextoMural({ nick, registros, categoriaNumero = 1 }) {
 
 function buildMuralView({ targetId, nick, registros, categoriaNumero = 1 }) {
   const embed = new EmbedBuilder()
-    .setTitle(`🏛️ MURAL DE CONQUISTAS • ${String(nick || 'Jogador').toUpperCase()}`)
+    .setTitle(`🏆 ÁLBUM DE CONQUISTAS • ${String(nick || 'Jogador').toUpperCase()}`)
     .setColor(OURO_OMEGA)
     .setDescription(montarTextoMural({ nick, registros, categoriaNumero }))
     .setFooter({ text: 'ÔMEGA • troque a categoria abaixo para virar a página do álbum' });
 
   const selectCategoria = new StringSelectMenuBuilder()
     .setCustomId(`select_mural_categoria_${targetId}`)
-    .setPlaceholder('🏛️ Escolha a categoria do mural')
+    .setPlaceholder('🏆 Escolha a categoria do álbum')
     .addOptions(CATEGORIAS.map((c) => {
       const total = conquistasDaCategoria(c.numero).length;
       const feitas = conquistasDaCategoria(c.numero).filter((d) => registros.has(d.id)).length;

@@ -140,7 +140,7 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
       .setStyle(abaStatStyle),
     new ButtonBuilder()
       .setCustomId(`btn_aba_perfil_mural_${targetId}`)
-      .setLabel('🏛️ Mural')
+      .setLabel('🏆 Álbum de Conquistas')
       .setStyle(abaMuralStyle),
     new ButtonBuilder()
       .setCustomId('hub_voltar_principal')

@@ -197,8 +197,8 @@ const ROTULOS_ACAO_AUDITORIA = {
   excluir_time: 'Excluiu time',
   excluir_jogador: 'Excluiu jogador',
   trocar_capitao: 'Trocou capitão',
-  conceder_conquista: 'Concedeu conquista do Mural',
-  revogar_conquista: 'Revogou conquista do Mural'
+  conceder_conquista: 'Concedeu conquista do Álbum',
+  revogar_conquista: 'Revogou conquista do Álbum'
 };
 
 async function registrarAuditoria({ guildId, campeonatoId, atorId, acao, alvoTipo, alvoId, detalhes }) {

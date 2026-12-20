@@ -30,7 +30,7 @@ test('catálogo: 192 conquistas, 20 categorias, ids únicos e estáveis', () => 
   assert.equal(fundador.repetivel, false);
   // Repetível de edição soma contador.
   assert.equal(conquistaPorNumero(35).repetivel, true); // Paredão da Edição
-  // Nenhum rótulo interno de nível 2–6 no mural.
+  // Nenhum rótulo interno de nível 2–6 no álbum.
   for (const c of CONQUISTAS) {
     assert.ok(!/nível [2-6]\b/.test(`${c.nome} ${c.resumo}`), c.nome);
   }
@@ -162,14 +162,14 @@ test('avaliarConquistas grava e reavalia meta sem duplicar', async () => {
   assert.equal(docs.size, 2);
 });
 
-test('mural: texto lista cumpridas com resumo e faltantes, sem botões de conquista', () => {
+test('álbum: texto lista cumpridas com resumo e faltantes, sem botões de conquista', () => {
   const registros = new Map([
     [conquistaPorNumero(1).id, { contador: 1, primeiraVezEm: new Date('2026-12-20') }],
     [conquistaPorNumero(6).id, { contador: 3, primeiraVezEm: new Date('2026-12-20') }]
   ]);
   const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 1 });
   const embed = view.embeds[0].data;
-  assert.match(embed.title, /MURAL DE CONQUISTAS • ALXS/);
+  assert.match(embed.title, /ÁLBUM DE CONQUISTAS • ALXS/);
   assert.match(embed.description, /2 de 192 conquistas acesas/);
   assert.match(embed.description, /\*\*✨ Já cumpridas nesta página \(2\)\*\*/);
   assert.match(embed.description, /✨ \*\*Primeira Glória\*\* — Seu primeiro título/);
@@ -185,7 +185,7 @@ test('mural: texto lista cumpridas com resumo e faltantes, sem botões de conqui
   assert.ok(json.every((r) => r.components.every((c) => c.type !== 2)));
 });
 
-test('mural: maior categoria (16) tudo aceso e tudo apagado dentro dos limites', () => {
+test('álbum: maior categoria (16) tudo aceso e tudo apagado dentro dos limites', () => {
   const { CONQUISTAS, conquistasDaCategoria } = require('../src/features/conquistas/catalogo');
   for (let cat = 1; cat <= 20; cat++) {
     for (const registros of [
@@ -210,7 +210,7 @@ test('mural: maior categoria (16) tudo aceso e tudo apagado dentro dos limites',
   }
 });
 
-test('mural: trocar de categoria atualiza o texto da página', () => {
+test('álbum: trocar de categoria atualiza o texto da página', () => {
   const registros = new Map([[conquistaPorNumero(1).id, { contador: 1 }]]);
   const titulos = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 1 });
   const outra = buildMuralView({ targetId: '123', nick: 'Alxs', registros, categoriaNumero: 2 });
@@ -235,3 +235,24 @@ test('comando /conquista existe com conceder/revogar e autocomplete', async () =
   assert.ok(opcoes.every((o) => conquistaPorId(o.value)));
 });
 
+
+test('álbum: membro nunca vê "Mural" (aba, tela, catálogo e comando)', () => {
+  const { buildNavegacaoNichosPerfil } = require('../src/features/perfil/embeds');
+  const botoes = buildNavegacaoNichosPerfil('123', 'mural')
+    .flatMap((r) => r.toJSON().components);
+  const aba = botoes.find((b) => b.custom_id === 'btn_aba_perfil_mural_123');
+  assert.equal(aba.label, '🏆 Álbum de Conquistas');
+
+  const view = buildMuralView({ targetId: '123', nick: 'Alxs', registros: new Map(), categoriaNumero: 1 });
+  const embed = view.embeds[0].data;
+  assert.doesNotMatch(`${embed.title} ${embed.description} ${embed.footer.text}`, /mural/i);
+  const select = view.components[0].toJSON().components[0];
+  assert.equal(select.placeholder, '🏆 Escolha a categoria do álbum');
+
+  for (const c of CONQUISTAS) {
+    assert.doesNotMatch(`${c.nome} ${c.resumo} ${c.categoria}`, /mural/i, c.nome);
+  }
+
+  const comando = require('../src/bot/commands/conquista');
+  assert.doesNotMatch(JSON.stringify(comando.data.toJSON()), /mural/i);
+});

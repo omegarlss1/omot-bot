@@ -1,4 +1,4 @@
-// Catálogo do Mural de Conquistas — 192 conquistas em 20 categorias.
+// Catálogo do Álbum de Conquistas — 192 conquistas em 20 categorias.
 // Fonte: ~/workspace/omega/perfil/conquistas-192-resumo.md e conquistas-v2.md
 // (decisões de Alex em 20/12/2026). Dado, não código espalhado: o motor em
 // motor.js lê daqui. gatilho: automatico | contador | evidencia | cargo-data
@@ -10,7 +10,7 @@
 // - Estatística só com print validado; partida ≠ confronto (vitória por
 //   partida da MD3).
 // - Título de criador só a partir de Membro (nível 8).
-// - Nenhum rótulo interno de nível 2–6 aparece no mural.
+// - Nenhum rótulo interno de nível 2–6 aparece no álbum.
 // - Fundador Original só por concessão manual da Direção.
 
 const CONQUISTAS = [
@@ -1075,8 +1075,8 @@ const CONQUISTAS = [
     "numero": 89,
     "categoria": "Clipe/Conteúdo Curto",
     "categoriaNumero": 10,
-    "nome": "Clipe Aprovado no Mural da Ômega",
-    "resumo": "Seu clipe foi aprovado e entrou no Mural da Ômega.",
+    "nome": "Clipe Aprovado pela Ômega",
+    "resumo": "Seu clipe foi aprovado pela Ômega.",
     "gatilho": "evidencia",
     "fonte": "criador",
     "repetivel": true,
@@ -1351,8 +1351,8 @@ const CONQUISTAS = [
     "numero": 112,
     "categoria": "Arte e Meme",
     "categoriaNumero": 13,
-    "nome": "Primeira Arte no Mural",
-    "resumo": "Sua primeira arte aprovada no Mural.",
+    "nome": "Primeira Arte Aprovada",
+    "resumo": "Sua primeira arte aprovada pela Ômega.",
     "gatilho": "evidencia",
     "fonte": "arte",
     "repetivel": false,
@@ -1363,8 +1363,8 @@ const CONQUISTAS = [
     "numero": 113,
     "categoria": "Arte e Meme",
     "categoriaNumero": 13,
-    "nome": "5 Artes Aprovadas no Mural",
-    "resumo": "Cinco artes suas aprovadas no Mural.",
+    "nome": "5 Artes Aprovadas",
+    "resumo": "Cinco artes suas aprovadas pela Ômega.",
     "gatilho": "evidencia",
     "fonte": "arte",
     "repetivel": false,
@@ -2275,8 +2275,8 @@ const CONQUISTAS = [
     "numero": 189,
     "categoria": "Legado e Coleção",
     "categoriaNumero": 20,
-    "nome": "Mural com 25 Conquistas Acesas",
-    "resumo": "Seu mural alcançou 25 conquistas acesas.",
+    "nome": "Álbum com 25 Conquistas Acesas",
+    "resumo": "Seu álbum alcançou 25 conquistas acesas.",
     "gatilho": "automatico",
     "fonte": "mural",
     "repetivel": false,
@@ -2288,7 +2288,7 @@ const CONQUISTAS = [
     "categoria": "Legado e Coleção",
     "categoriaNumero": 20,
     "nome": "50 Conquistas Acesas",
-    "resumo": "Seu mural alcançou 50 conquistas acesas.",
+    "resumo": "Seu álbum alcançou 50 conquistas acesas.",
     "gatilho": "automatico",
     "fonte": "mural",
     "repetivel": false,
@@ -2300,7 +2300,7 @@ const CONQUISTAS = [
     "categoria": "Legado e Coleção",
     "categoriaNumero": 20,
     "nome": "100 Conquistas Acesas",
-    "resumo": "Seu mural alcançou 100 conquistas acesas.",
+    "resumo": "Seu álbum alcançou 100 conquistas acesas.",
     "gatilho": "automatico",
     "fonte": "mural",
     "repetivel": false,
@@ -2311,7 +2311,7 @@ const CONQUISTAS = [
     "numero": 192,
     "categoria": "Legado e Coleção",
     "categoriaNumero": 20,
-    "nome": "Completou uma Categoria do Mural",
+    "nome": "Completou uma Categoria do Álbum",
     "resumo": "Você acendeu todas as conquistas de uma categoria.",
     "gatilho": "automatico",
     "fonte": "mural",

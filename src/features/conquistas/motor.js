@@ -1,8 +1,8 @@
-// Motor do Mural de Conquistas (fase 1 — fundação).
+// Motor do Álbum de Conquistas (fase 1 — fundação).
 //
 // avaliarConquistas(guildId, userId, evento) é o ponto único: cada evento
 // existente no bot (ficha salva, chamada LFG, call temporária, abertura do
-// mural) chama aqui e só as conquistas daquela fonte são reavaliadas.
+// álbum) chama aqui e só as conquistas daquela fonte são reavaliadas.
 // A decisão é pura (conquistasDoEvento) para testar sem Mongo; a gravação
 // é best-effort e nunca derruba a ação principal.
 //
@@ -114,7 +114,7 @@ function conquistasDoEvento(evento = {}) {
   return saida;
 }
 
-// Meta-conquistas do próprio mural, reavaliadas depois de qualquer
+// Meta-conquistas do próprio álbum, reavaliadas depois de qualquer
 // acendimento: 25/50/100 acesas e categoria completa. Pura: recebe o
 // conjunto de ids acesos (já incluindo os novos).
 function metaConquistas(idsAcesos) {
@@ -191,7 +191,7 @@ function selosParaConquistas(selos = []) {
 }
 
 // Ponto único chamado pelos eventos existentes. Best-effort: erro aqui
-// nunca derruba ficha, LFG, call ou mural.
+// nunca derruba ficha, LFG, call ou álbum.
 async function avaliarConquistas(guildId, userId, evento, modelos = modelosPadrao()) {
   try {
     if (!guildId || !userId || !evento?.tipo) return [];

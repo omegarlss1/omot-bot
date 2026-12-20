@@ -10,18 +10,18 @@ const { hasPermissaoAdmin } = require('../../features/perfil/validation');
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('conquista')
-    .setDescription('Staff: concede ou revoga uma conquista do Mural')
+    .setDescription('Staff: concede ou revoga uma conquista do Álbum')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) => sub
       .setName('conceder')
-      .setDescription('Acende uma conquista no mural de um membro')
+      .setDescription('Acende uma conquista no álbum de um membro')
       .addUserOption((o) => o.setName('membro').setDescription('Quem recebe').setRequired(true))
       .addStringOption((o) => o.setName('conquista').setDescription('Nome da conquista').setRequired(true).setAutocomplete(true))
       .addIntegerOption((o) => o.setName('quantidade').setDescription('Quanto somar (repetíveis)').setMinValue(1).setMaxValue(100))
       .addStringOption((o) => o.setName('evidencia').setDescription('Link/print validado, se houver').setMaxLength(300)))
     .addSubcommand((sub) => sub
       .setName('revogar')
-      .setDescription('Apaga uma conquista do mural de um membro')
+      .setDescription('Apaga uma conquista do álbum de um membro')
       .addUserOption((o) => o.setName('membro').setDescription('De quem apagar').setRequired(true))
       .addStringOption((o) => o.setName('conquista').setDescription('Nome da conquista').setRequired(true).setAutocomplete(true))),
 
@@ -36,7 +36,7 @@ module.exports = {
 
   async execute(interaction) {
     if (!hasPermissaoAdmin(interaction.member)) {
-      return interaction.reply({ content: '❌ Só a staff mexe no Mural de Conquistas.', flags: 64 });
+      return interaction.reply({ content: '❌ Só a staff mexe no Álbum de Conquistas.', flags: 64 });
     }
     const sub = interaction.options.getSubcommand();
     const membro = interaction.options.getUser('membro');
@@ -68,7 +68,7 @@ module.exports = {
         detalhes: `${def.nome}${def.repetivel ? ` x${doc?.contador || quantidade}` : ''}`
       });
       return interaction.reply({
-        content: `✨ **${def.nome}** acesa no mural de ${membro}${def.repetivel ? ` (contador: x${doc?.contador || quantidade})` : ''}.`,
+        content: `✨ **${def.nome}** acesa no álbum de ${membro}${def.repetivel ? ` (contador: x${doc?.contador || quantidade})` : ''}.`,
         flags: 64
       });
     }
@@ -86,7 +86,7 @@ module.exports = {
     });
     return interaction.reply({
       content: removida
-        ? `🔒 **${def.nome}** apagada do mural de ${membro}.`
+        ? `🔒 **${def.nome}** apagada do álbum de ${membro}.`
         : `ℹ️ ${membro} não tinha **${def.nome}** acesa.`,
       flags: 64
     });

@@ -160,7 +160,7 @@ function rowVoltarAoPerfil() {
 }
 
 // Minha Ficha (hub e /ficha): quem já tem ficha abre a VISÃO do perfil com
-// as abas (Ficha & Dados / Avaliação / Stats & Medalhas / 🏛️ Mural) e botão
+// as abas (Ficha & Dados / Avaliação / Stats & Medalhas / 🏆 Álbum de Conquistas) e botão
 // "Editar ficha"; quem ainda não tem vai direto para a criação (etapas).
 async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;

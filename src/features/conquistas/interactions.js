@@ -1,4 +1,4 @@
-// Interações do Mural de Conquistas: aba na ficha do perfil e seletor de
+// Interações do Álbum de Conquistas: aba na ficha do perfil e seletor de
 // categoria (página do álbum + texto das cumpridas/faltantes trocam
 // juntos, sem clique por conquista). Ao abrir, faz o catch-up das automáticas fáceis
 // (ficha completa, títulos/edições do histórico, anos de casa, booster) e

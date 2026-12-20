@@ -1,4 +1,4 @@
-// Página do ÁLBUM DE FIGURINHAS do Mural de Conquistas (visual aprovado
+// Página do ÁLBUM DE FIGURINHAS do Álbum de Conquistas (visual aprovado
 // por Alex em 20/12/2026, estilo álbum da Copa): categoria vira página,
 // conquista acesa é figurinha colada com arte própria, apagada é o espaço
 // vazio com "conquista não feita", repetível mostra xN e rara brilha

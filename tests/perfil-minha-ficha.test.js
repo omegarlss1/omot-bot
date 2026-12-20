@@ -52,7 +52,7 @@ function customIds(payload) {
   });
 }
 
-test('com ficha: Minha Ficha abre a visão do perfil com aba Mural e Editar ficha', async () => {
+test('com ficha: Minha Ficha abre a visão do perfil com aba Álbum de Conquistas e Editar ficha', async () => {
   perfilAtual = { ...FICHA_COMPLETA };
   const { interaction, calls } = mockInteraction();
   await perfil.onIniciarFicha(interaction);
@@ -60,7 +60,7 @@ test('com ficha: Minha Ficha abre a visão do perfil com aba Mural e Editar fich
   assert.equal(calls.reply[0].flags, 64, 'efêmero');
   assert.equal(calls.reply[0].embeds.length, 1, 'embed da ficha');
   const ids = customIds(calls.reply[0]);
-  assert.ok(ids.includes('btn_aba_perfil_mural_u1'), 'aba Mural alcançável');
+  assert.ok(ids.includes('btn_aba_perfil_mural_u1'), 'aba Álbum de Conquistas alcançável');
   assert.ok(ids.includes('btn_aba_perfil_ficha_u1'));
   assert.ok(ids.includes('btn_aba_perfil_avaliacao_u1'));
   assert.ok(ids.includes('btn_aba_perfil_stats_u1'));

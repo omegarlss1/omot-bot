@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// Registro do Mural de Conquistas por membro: uma linha por conquista
+// Registro do Álbum de Conquistas por membro: uma linha por conquista
 // acesa. Repetíveis somam no contador (Paredão x2); únicas ficam em 1.
 // Apagada = sem linha. Evidência guarda o link/print validado quando houver.
 const conquistaMembroSchema = new mongoose.Schema({
