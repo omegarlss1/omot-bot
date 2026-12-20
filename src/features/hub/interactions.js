@@ -66,7 +66,7 @@ async function processarBotaoHub(interaction, rota) {
   if (rota === 'avaliar_75') return getAvaliacaoModule().iniciarAvaliacao(interaction);
   if (rota === 'ver_meu_perfil') return getPerfilModule().onVerPerfil(interaction);
   if (rota === 'ver_outros_perfis') return getPerfilModule().onAbrirSelecionarPerfil(interaction);
-  if (rota === 'editar_ficha') return getPerfilModule().onIniciarFicha(interaction);
+  if (rota === 'editar_ficha') return getPerfilModule().onEditarFicha(interaction);
 }
 
 function onBtnAvaliar75(interaction) { return processarBotaoHub(interaction, 'avaliar_75'); }

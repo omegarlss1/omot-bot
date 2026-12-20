@@ -147,9 +147,37 @@ async function renderizarAbaStats(interaction, targetId, perfil = null, member =
 
 const INSTRUCOES_RANKS = 'ℹ️ **Atenção aos Ranks (X1 e X2):**\nSelecione o rank que você normalmente conquista e mantém com frequência durante as seasons. Esse dado será utilizado pela staff para balanceamento e equilíbrio justo das equipes em campeonatos internos!';
 
-// O 2º parâmetro (antiga mensagem de funcionalidade) é mantido por
-// compatibilidade de assinatura e ignorado: a resposta é sempre efêmera.
+function rowEditarFicha() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar ficha').setEmoji('✏️').setStyle(ButtonStyle.Primary)
+  );
+}
+
+function rowVoltarAoPerfil() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('btn_ver_perfil').setLabel('← Voltar ao meu perfil').setStyle(ButtonStyle.Secondary)
+  );
+}
+
+// Minha Ficha (hub e /ficha): quem já tem ficha abre a VISÃO do perfil com
+// as abas (Ficha & Dados / Avaliação / Stats & Medalhas / 🏛️ Mural) e botão
+// "Editar ficha"; quem ainda não tem vai direto para a criação (etapas).
 async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
+  if (!interaction || typeof interaction.reply !== 'function') return;
+  const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id });
+  if (!perfil || !perfil.nick_principal) return onEditarFicha(interaction);
+  const embed = buildEmbedFicha(perfil, interaction.member);
+  const nav = buildNavegacaoNichosPerfil(interaction.user.id, 'ficha');
+  return responderFichaNoPainel(interaction, {
+    content: '',
+    embeds: [embed],
+    components: compactarLinhasComponentes([...nav, rowEditarFicha()])
+  });
+}
+
+// Fluxo de edição/criação (etapas). O 2º parâmetro (antiga mensagem de
+// funcionalidade) é mantido por compatibilidade e ignorado: sempre efêmero.
+async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;
 
   const perfilSalvo = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean();
@@ -168,6 +196,7 @@ async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
     content = `${INSTRUCOES_RANKS}\n\nEscolha as opções fixas abaixo para liberar os formulários:`;
   }
 
+  if (perfilSalvo && perfilSalvo.nick_principal) componentes = [...componentes, rowVoltarAoPerfil()];
   const payload = { content, embeds: [], components: compactarLinhasComponentes(componentes) };
   return responderFichaNoPainel(interaction, payload);
 }
@@ -337,7 +366,7 @@ async function onSalvarConcluirFicha(interaction) {
   return responderFichaNoPainel(interaction, {
     content: '🎉 **Ficha de Membro Concluída!**\nEscolha abaixo os avisos que quer receber quando chamarem pro time:',
     embeds: [],
-    components: [selectCargos]
+    components: [selectCargos, new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('btn_ver_perfil').setLabel('Ver meu perfil').setEmoji('👤').setStyle(ButtonStyle.Primary))]
   });
 }
 
@@ -423,13 +452,17 @@ async function onVerPerfil(interaction, _mensagemFuncionalidade = null) {
   const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId });
   const voltarAoHub = [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('hub_voltar_principal').setLabel('← Voltar ao painel').setStyle(ButtonStyle.Secondary))];
 
-  if (!perfil) {
-    return responderFichaNoPainel(interaction, { content: '❌ Você ainda não preencheu sua ficha!', embeds: [], components: voltarAoHub });
+  if (!perfil || !perfil.nick_principal) {
+    const criar = [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Criar minha ficha').setEmoji('📋').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('hub_voltar_principal').setLabel('← Voltar ao painel').setStyle(ButtonStyle.Secondary)
+    )];
+    return responderFichaNoPainel(interaction, { content: '📋 Você ainda não preencheu sua ficha. Bora criar?', embeds: [], components: criar });
   }
 
   const embed = buildEmbedFicha(perfil, interaction.member);
   const navButtons = buildNavegacaoNichosPerfil(userId, 'ficha');
-  return responderFichaNoPainel(interaction, { content: '', embeds: [embed], components: compactarLinhasComponentes(navButtons) });
+  return responderFichaNoPainel(interaction, { content: '', embeds: [embed], components: compactarLinhasComponentes([...navButtons, rowEditarFicha()]) });
 }
 
 // Navegação entre abas: Ficha
@@ -440,7 +473,8 @@ async function onAbaFicha(interaction) {
   if (!perfil) return responderFichaNoPainel(interaction, { content: '❌ Perfil não encontrado.', embeds: [], components: [] });
   const embed = buildEmbedFicha(perfil, member);
   const nav = buildNavegacaoNichosPerfil(targetId, 'ficha');
-  return responderFichaNoPainel(interaction, { content: '', embeds: [embed], components: compactarLinhasComponentes(nav) });
+  const extras = targetId === interaction.user.id ? [rowEditarFicha()] : [];
+  return responderFichaNoPainel(interaction, { content: '', embeds: [embed], components: compactarLinhasComponentes([...nav, ...extras]) });
 }
 
 // Navegação entre abas: Avaliação
@@ -476,7 +510,7 @@ async function onAbrirSelecionarPerfil(interaction, _mensagemFuncionalidade = nu
   const rowSelect = new ActionRowBuilder().addComponents(selectUser);
   const rowAcoes = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('btn_abrir_busca_nick').setLabel('Buscar por Nick / Nome').setStyle(ButtonStyle.Primary).setEmoji('🔎'),
-    new ButtonBuilder().setCustomId('btn_iniciar_ficha').setLabel('Editar minha ficha').setStyle(ButtonStyle.Secondary).setEmoji('✏️'),
+    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar minha ficha').setStyle(ButtonStyle.Secondary).setEmoji('✏️'),
     new ButtonBuilder().setCustomId('hub_voltar_principal').setLabel('← Voltar ao painel').setStyle(ButtonStyle.Secondary)
   );
 
@@ -855,6 +889,7 @@ async function onSelectCargos(interaction) {
 function register(registry) {
   // Ficha
   registry.button('btn_iniciar_ficha', onIniciarFicha);
+  registry.button('btn_editar_ficha', onEditarFicha);
   registry.button(/^btn_etapa_\d+$/, onAbrirEtapaFicha);
   registry.button('btn_nicks_sec_nav', (interaction) => responderFichaNoPainel(interaction, buildNicksSecundariosView(normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
   registry.button('btn_salvar_concluir_ficha', onSalvarConcluirFicha);
@@ -917,5 +952,6 @@ module.exports = {
   onSelectFichaOpcao,
   onVoltarNicks,
   onIniciarFicha,
+  onEditarFicha,
   responderFichaNoPainel
 };
