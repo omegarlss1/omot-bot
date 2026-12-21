@@ -3,6 +3,7 @@ const { agendarBackup } = require('../../features/backup/backup');
 const { agendarMonitorCheckIn } = require('../../features/campeonato/services/checkinMonitor');
 const { agendarToque48h } = require('../../features/jornada/interactions');
 const { resolverEstruturaJornada } = require('../../features/jornada/estrutura');
+const { resolverCanalDirecao, registrarStatusDirecao } = require('../../features/denuncias/canalDirecao');
 
 module.exports = {
   name: 'clientReady',
@@ -26,6 +27,11 @@ module.exports = {
       if (estrutura) {
         console.log('[jornada] estrutura resolvida:', JSON.stringify(estrutura));
       }
+      // Denúncias: só resolve o canal privado da direção e registra o
+      // status (booleanos/motivo). Não posta nada nem cria canal.
+      const direcao = await resolverCanalDirecao(guild).catch(() => ({ canal: null, motivo: 'falha-resolucao' }));
+      const status = registrarStatusDirecao({ canalResolvido: Boolean(direcao.canal), motivo: direcao.motivo });
+      console.log('[denuncias] status:', JSON.stringify(status));
     }
 
     try {

@@ -41,10 +41,12 @@ class InteractionRegistry {
       return true;
     } catch (err) {
       const nome = interaction.customId || interaction.type || 'interação';
+      // Denúncia é anônima também no log: nunca registrar quem clicou.
+      const sensivel = /^(denuncia_|hub_btn_denunciar)/.test(String(interaction?.customId || ''));
       console.error(`Erro ao executar handler de interação ${nome}:`, {
         type: interaction?.type,
         customId: interaction?.customId,
-        userId: interaction?.user?.id,
+        userId: sensivel ? '[anônimo]' : interaction?.user?.id,
         guildId: interaction?.guildId,
         message: err?.message,
         code: err?.code,

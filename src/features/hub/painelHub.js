@@ -16,6 +16,7 @@ function buildHub() {
       '🔊 **Call temporária** — sua sala de voz na hora',
       '🔎 **Buscar Jogador** — acha qualquer membro',
       '🧭 **Minha Jornada** — onde você está na Ômega e sua próxima ação',
+      '🛡️ **Denunciar** — passou do limite? Relato anônimo, em privado',
       '🆘 **Ajuda** — travou em algo? Começa aqui'
     ].join('\n'))
     .setColor(COR_OMEGA)
@@ -33,7 +34,8 @@ function buildHub() {
   );
   const linha3 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('hub_btn_jornada').setLabel('Minha Jornada').setEmoji('🧭').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('hub_btn_rankings').setLabel('Rankings').setEmoji('📊').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('hub_btn_rankings').setLabel('Rankings').setEmoji('📊').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('hub_btn_denunciar').setLabel('Denunciar').setEmoji('🛡️').setStyle(ButtonStyle.Secondary)
   );
   return { embeds: [embed], components: [linha1, linha2, linha3] };
 }

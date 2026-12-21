@@ -3,6 +3,7 @@ const config = require('../config');
 const { isDbReady } = require('../db/connect');
 const { ultimoBackup } = require('../features/backup/backup');
 const { ultimaEstruturaResolvida } = require('../features/jornada/estrutura');
+const { statusDenuncias } = require('../features/denuncias/canalDirecao');
 const { REST, Routes } = require('discord.js');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,7 +27,9 @@ function startHttpServer(getBotStatus, getClient) {
       lastBackupAt: ultimoBackup(),
       // IDs de cargo/canal da Jornada já resolvidos (identificadores do
       // servidor, não segredos) — prova de que a estrutura ligou.
-      jornadaEstrutura: ultimaEstruturaResolvida()
+      jornadaEstrutura: ultimaEstruturaResolvida(),
+      // Só booleanos/motivo: nunca segredo nem ID do canal da direção.
+      denuncias: statusDenuncias()
     });
   });
 

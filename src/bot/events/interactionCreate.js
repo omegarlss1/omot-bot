@@ -35,7 +35,9 @@ module.exports = {
       )) {
         console.warn('[interactions] Nenhum handler registrado para a interação:', {
           customId: interaction.customId,
-          userId: interaction.user?.id,
+          // Denúncia é anônima também no log.
+          userId: /^(denuncia_|hub_btn_denunciar)/.test(String(interaction.customId || ''))
+            ? '[anônimo]' : interaction.user?.id,
           guildId: interaction.guildId
         });
         await responderEfemero(interaction, {
