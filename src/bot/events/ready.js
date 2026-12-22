@@ -4,6 +4,7 @@ const { agendarMonitorCheckIn } = require('../../features/campeonato/services/ch
 const { agendarToque48h } = require('../../features/jornada/interactions');
 const { resolverEstruturaJornada } = require('../../features/jornada/estrutura');
 const { resolverCanalDirecao, registrarStatusDirecao } = require('../../features/denuncias/canalDirecao');
+const { executarMigracaoIdentidade } = require('../../features/identidade/migracao');
 
 module.exports = {
   name: 'clientReady',
@@ -11,6 +12,8 @@ module.exports = {
   async execute(client) {
     console.log(`🤖 Ômot online como ${client.user.tag}!`);
 
+    // Pessoa Ômega: migração idempotente dos vínculos legados.
+    await executarMigracaoIdentidade().catch((e) => console.error('[identidade] migração falhou (segue sem derrubar):', e.message));
     agendarBackup(client);
     agendarMonitorCheckIn(client);
     agendarToque48h(client);

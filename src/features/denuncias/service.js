@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const Denuncia = require('../../db/models/denuncia');
 const LimitacaoParticipacao = require('../../db/models/limitacaoParticipacao');
+const { pessoaDoDiscord } = require('../identidade/service');
 const {
   categoriaPorId, LIMIARES, PRAZOS_DIAS, JANELA_DIAS, REINCIDENCIA_DIAS
 } = require('./categorias');
@@ -110,7 +111,12 @@ async function registrarDenuncia({
     return { ok: false, codigo: 'AUTO_DENUNCIA', mensagem: 'Esse nick é o seu. Confere quem você quer denunciar.' };
   }
 
-  const denuncianteHash = hashDenunciante({ guildId, identidade: denuncianteId, origem }, segredo);
+  // Limiares contam pessoas diferentes, não contas: o hash nasce da
+  // Pessoa Ômega quando há vínculo; sem vínculo, do ID de origem.
+  const pessoaDenunciante = origem === 'discord'
+    ? await pessoaDoDiscord({ guildId, discordId: denuncianteId }).catch(() => null)
+    : null;
+  const denuncianteHash = hashDenunciante({ guildId, identidade: pessoaDenunciante || denuncianteId, origem: pessoaDenunciante ? 'pessoa' : origem }, segredo);
   const alvoChave = chaveAlvo({ alvoUserId, alvoNick: nick });
   const textoHash = hashTexto(relato, segredo);
   const desde = new Date(agora.getTime() - JANELA_DIAS * DIA_MS);

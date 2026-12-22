@@ -38,6 +38,7 @@ const tituloDetalhadoSchema = new mongoose.Schema({
 
 const perfilMembroSchema = new mongoose.Schema({
   guildId: { type: String, required: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true },
   discordId: { type: String, default: null },
 

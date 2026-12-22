@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const avaliacaoPerfilSchema = new mongoose.Schema({
   guildId: { type: String, required: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true },
   categoriaAtual: { type: Number, default: 0 },
   respostas: { type: mongoose.Schema.Types.Mixed, default: {} },

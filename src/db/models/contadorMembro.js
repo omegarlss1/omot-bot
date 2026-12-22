@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 // antes ele vivia só em memória e zerava a cada deploy.
 const contadorMembroSchema = new mongoose.Schema({
   guildId: { type: String, required: true, index: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true, index: true },
   tipo: { type: String, required: true, index: true },
   total: { type: Number, default: 0, min: 0 },

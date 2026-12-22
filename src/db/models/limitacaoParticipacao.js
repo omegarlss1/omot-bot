@@ -11,6 +11,7 @@ const mongoose = require('mongoose');
 // até 7 dias, lida pela direção sem nenhum dado de denunciante.
 const limitacaoParticipacaoSchema = new mongoose.Schema({
   guildId: { type: String, required: true, index: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true, index: true },
   categoria: { type: String, required: true },
   severidade: { type: String, enum: ['leve', 'media', 'grave'], required: true },

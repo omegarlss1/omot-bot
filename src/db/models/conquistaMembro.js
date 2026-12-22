@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 // Apagada = sem linha. Evidência guarda o link/print validado quando houver.
 const conquistaMembroSchema = new mongoose.Schema({
   guildId: { type: String, required: true, index: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true, index: true },
   conquistaId: { type: String, required: true, index: true },
   contador: { type: Number, default: 1, min: 0 },

@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 // são rotas de atitude, não etapas da pessoa.
 const jornadaMembroSchema = new mongoose.Schema({
   guildId: { type: String, required: true, index: true },
+  pessoaId: { type: String, default: null, index: true },
   userId: { type: String, required: true, index: true },
   etapa: {
     type: String,
