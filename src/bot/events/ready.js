@@ -5,6 +5,8 @@ const { agendarToque48h } = require('../../features/jornada/interactions');
 const { resolverEstruturaJornada } = require('../../features/jornada/estrutura');
 const { resolverCanalDirecao, registrarStatusDirecao } = require('../../features/denuncias/canalDirecao');
 const { executarMigracaoIdentidade } = require('../../features/identidade/migracao');
+const { migrarPerfisLgpd } = require('../../features/lgpd/service');
+const PerfilMembro = require('../../db/models/perfilMembro');
 
 module.exports = {
   name: 'clientReady',
@@ -14,6 +16,8 @@ module.exports = {
 
     // Pessoa Ômega: migração idempotente dos vínculos legados.
     await executarMigracaoIdentidade().catch((e) => console.error('[identidade] migração falhou (segue sem derrubar):', e.message));
+    // LGPD: data de nascimento exata -> ano (idempotente).
+    await migrarPerfisLgpd(PerfilMembro).catch((e) => console.error('[lgpd] migração falhou (segue sem derrubar):', e.message));
     agendarBackup(client);
     agendarMonitorCheckIn(client);
     agendarToque48h(client);

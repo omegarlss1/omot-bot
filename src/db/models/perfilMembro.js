@@ -43,7 +43,16 @@ const perfilMembroSchema = new mongoose.Schema({
   discordId: { type: String, default: null },
 
   nomeComum: { type: String, default: null },
-  dataNascimento: { type: String, default: null },
+  // LGPD: só ano de nascimento (data exata migrada e apagada).
+  anoNascimento: { type: Number, default: null },
+  nomeRealExibir: { type: Boolean, default: false },
+  avaliacaoVisivel: { type: Boolean, default: true },
+  fotoBanner: {
+    arquivoRef: { type: String, default: null },
+    consentimentoEm: { type: Date, default: null },
+    revogadoEm: { type: Date, default: null },
+    fonte: { type: String, enum: ['foto', 'avatar-discord'], default: 'avatar-discord' }
+  },
   idade: { type: Number, default: 0 },
   estado: { type: String, default: null },
   pais: { type: String, default: null },

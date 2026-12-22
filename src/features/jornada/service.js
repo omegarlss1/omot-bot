@@ -108,7 +108,6 @@ function dadosMinimosCompletos(perfil) {
   if (!perfil) return false;
   return Boolean(
     perfil.nick_principal
-    && perfil.nomeComum
     && (perfil.estado || perfil.pais)
     && (perfil.rankX1 || perfil.rankX2 || perfil.rankSideSwipe)
   );

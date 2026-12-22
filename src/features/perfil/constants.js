@@ -19,13 +19,13 @@ const NICK_PATTERN = /^[^\p{C}\r\n]+$/u;
 
 const FICHA_MODAL_STEPS = [
   [
-    { id: 'nome_comum_input', label: 'Nome da comunidade / como quer ser conhecido', style: TextInputStyle.Short, required: true },
-    { id: 'data_nascimento_input', label: 'Data de nascimento', style: TextInputStyle.Short, required: false, placeholder: 'DD/MM/AAAA' },
+    { id: 'nome_comum_input', label: 'Nome (opcional, não aparece p/ membros)', style: TextInputStyle.Short, required: false },
+    { id: 'ano_nascimento_input', label: 'Ano de nascimento (opcional)', style: TextInputStyle.Short, required: false, placeholder: 'AAAA' },
     { id: 'estado_input', label: 'Estado', style: TextInputStyle.Short, required: false }
   ],
   [
     { id: 'pais_input', label: 'País', style: TextInputStyle.Short, required: false },
-    { id: 'bio_input', label: 'Bio (máx. 150)', style: TextInputStyle.Paragraph, required: false },
+    { id: 'bio_input', label: 'Bio opcional — sem telefone/endereço', style: TextInputStyle.Paragraph, required: false },
     { id: 'cla_atual_input', label: 'CLA atual', style: TextInputStyle.Short, required: false },
     { id: 'nick_principal_input', label: 'Nick principal', style: TextInputStyle.Short, required: true, placeholder: 'Ex: Omotzin' }
   ],
@@ -35,8 +35,8 @@ const FICHA_MODAL_STEPS = [
     { id: 'controle_tipo_input', label: 'Tipo de controle', style: TextInputStyle.Short, required: false, placeholder: 'Ex: Três dedos, Joystick, Gamepad Bluetooth, controle PS4/Xbox...' }
   ],
   [
-    { id: 'tiktok_input', label: 'TikTok (texto ou link)', style: TextInputStyle.Short, required: false },
-    { id: 'instagram_input', label: 'Instagram (texto ou link)', style: TextInputStyle.Short, required: false }
+    { id: 'tiktok_input', label: 'TikTok opcional (sem telefone)', style: TextInputStyle.Short, required: false },
+    { id: 'instagram_input', label: 'Instagram opcional (sem telefone)', style: TextInputStyle.Short, required: false }
   ]
 ];
 

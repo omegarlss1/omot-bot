@@ -7,6 +7,8 @@ const avaliacaoPerfilSchema = new mongoose.Schema({
   categoriaAtual: { type: Number, default: 0 },
   respostas: { type: mongoose.Schema.Types.Mixed, default: {} },
   status: { type: String, default: 'em_andamento' },
+  visivel: { type: Boolean, default: true },
+  finalidade: { type: String, default: 'autoavaliacao-carta-perfil' },
   ultimaAtualizacao: { type: Date, default: Date.now }
 }, { timestamps: true });
 

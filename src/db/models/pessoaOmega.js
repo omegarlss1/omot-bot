@@ -6,6 +6,8 @@ const pessoaOmegaSchema = new mongoose.Schema({
   pessoaId: { type: String, required: true, unique: true, index: true },
   nomeExibicao: { type: String, default: null },
   status: { type: String, enum: ['ativa', 'historica', 'arquivada'], default: 'ativa', index: true },
+  saidaEscolha: { type: String, default: null },
+  saidaEscolhaEm: { type: Date, default: null },
   aliases: { type: [{ nome: String, fonte: String, periodo: String }], default: [] }
 }, { timestamps: true });
 module.exports = mongoose.models.PessoaOmega || mongoose.model('PessoaOmega', pessoaOmegaSchema);

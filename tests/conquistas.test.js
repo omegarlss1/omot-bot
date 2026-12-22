@@ -38,7 +38,7 @@ test('catálogo: 192 conquistas, 20 categorias, ids únicos e estáveis', () => 
 
 test('fichaCompleta exige os campos centrais da ficha', () => {
   const completa = {
-    nomeComum: 'Alex', dataNascimento: '2000-01-01', estado: 'SP', pais: 'Brasil',
+    nomeComum: 'Alex', anoNascimento: 2000, estado: 'SP', pais: 'Brasil',
     bio: 'oi', claAtual: 'Ômega', nick_principal: 'Alxs', modoFavorito: '2v2',
     controleTipo: 'Toque', input: 'Toque', rankX1: 'Champion', rankX2: 'Champion', picoRank: 'Grand Champion'
   };
@@ -71,7 +71,7 @@ test('evento perfil acende ficha, escada de títulos/edições e anos de casa', 
     tipo: 'perfil',
     agora: '2026-12-20T12:00:00-03:00',
     perfil: {
-      nomeComum: 'Alex', dataNascimento: '2000-01-01', estado: 'SP', pais: 'Brasil',
+      nomeComum: 'Alex', anoNascimento: 2000, estado: 'SP', pais: 'Brasil',
       bio: 'oi', claAtual: 'Ômega', nick_principal: 'Alxs', modoFavorito: '2v2',
       controleTipo: 'Toque', input: 'Toque', rankX1: 'Champion', rankX2: 'Champion',
       picoRank: 'Grand Champion', titulos: 3, edicoes: 10, dataEntradaOmega: '2024-01-07'

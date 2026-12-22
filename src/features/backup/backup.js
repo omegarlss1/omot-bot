@@ -12,6 +12,8 @@ const config = require('../../config');
 const MAGICO = Buffer.from('OMOTBK1');
 const COLECAO_META = 'backupmetas';
 const INTERVALO_MS = 7 * 24 * 60 * 60 * 1000;
+// LGPD/retenção: só as últimas 8 cópias semanais (~2 meses); cópia antiga
+// é apagada do canal, então dado excluído não vive para sempre no backup.
 const RETENCAO = 8;
 
 let ultimoBackupEm = null;

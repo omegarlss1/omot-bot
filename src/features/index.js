@@ -9,6 +9,7 @@ const conquistas = require('./conquistas/interactions');
 const jornada = require('./jornada/interactions');
 const rankings = require('./rankings/interactions');
 const denuncias = require('./denuncias/interactions');
+const lgpd = require('./lgpd/interactions');
 
 function createFeatureRegistry() {
   const registry = new InteractionRegistry();
@@ -22,6 +23,7 @@ function createFeatureRegistry() {
   jornada.register(registry);
   rankings.register(registry);
   denuncias.register(registry);
+  lgpd.register(registry);
   return registry;
 }
 

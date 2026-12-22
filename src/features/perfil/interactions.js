@@ -94,12 +94,10 @@ function normalizarDadosFicha(dados = {}) {
 
 function prepararDadosFichaSalva(perfil) {
   if (!perfil) return {};
-  const dataNascimento = perfil.dataNascimento && /^\d{4}-\d{2}-\d{2}$/.test(perfil.dataNascimento)
-    ? `${perfil.dataNascimento.slice(8, 10)}/${perfil.dataNascimento.slice(5, 7)}/${perfil.dataNascimento.slice(0, 4)}`
-    : perfil.dataNascimento;
+  const anoNascimento = perfil.anoNascimento ? String(perfil.anoNascimento) : null;
   return normalizarDadosFicha({
     nome_comum_input: perfil.nomeComum,
-    data_nascimento_input: dataNascimento,
+    ano_nascimento_input: anoNascimento,
     estado_input: perfil.estado,
     pais_input: perfil.pais,
     bio_input: perfil.bio,
@@ -149,7 +147,8 @@ const INSTRUCOES_RANKS = 'ℹ️ **Atenção aos Ranks (X1 e X2):**\nSelecione o
 
 function rowEditarFicha() {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar ficha').setEmoji('✏️').setStyle(ButtonStyle.Primary)
+    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar ficha').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('btn_privacidade').setLabel('Privacidade').setEmoji('🔒').setStyle(ButtonStyle.Secondary)
   );
 }
 
@@ -265,7 +264,7 @@ async function onModalFichaPerfil(interaction) {
   }
 
   fichaEmAndamento.set(interaction.user.id, dadosExistentes);
-  const titulosEtapas = ['1. Nome / Nasc / Estado', '2. País / Bio / CLA / Nick', '3. CLAs / Modo / Controle', '4. TikTok / Instagram'];
+  const titulosEtapas = ['1. Nome opcional / Ano / Estado', '2. País / Bio / CLA / Nick', '3. CLAs / Modo / Controle', '4. TikTok / Instagram'];
   return responderFichaNoPainel(interaction, {
     content: `✅ Dados salvos da etapa **${titulosEtapas[etapaAtual] || `Etapa ${etapaAtual + 1}`}**!\nContinue ou clique em **Finalizar e Salvar Perfil**:`,
     embeds: [],
@@ -305,10 +304,11 @@ async function onSalvarConcluirFicha(interaction) {
     });
   }
 
-  const nomeComum = sanitizeTextoLivre(dados.nome_comum_input || interaction.user.username, { maxLength: 60, allowEmpty: false }) || interaction.user.username;
-  const nascimentoValido = validarDataNascimento(dados.data_nascimento_input);
-  const dataNascimento = nascimentoValido.ok ? nascimentoValido.value : null;
-  const idade = calcularIdade(dataNascimento);
+  const nomeComum = sanitizeTextoLivre(dados.nome_comum_input, { maxLength: 60 }) || null; // opcional, nunca exibido por padrão
+  const { minimizarNascimento } = require('../lgpd/service');
+  const nascimentoValido = minimizarNascimento(dados.ano_nascimento_input ?? dados.data_nascimento_input);
+  const anoNascimento = nascimentoValido.ok ? nascimentoValido.anoNascimento : null;
+  const idade = nascimentoValido.ok ? nascimentoValido.idade : 0;
   const estado = sanitizeTextoLivre(dados.estado_input, { maxLength: 60 });
   const pais = sanitizeTextoLivre(dados.pais_input, { maxLength: 60 });
   const bio = sanitizeTextoLivre(dados.bio_input, { maxLength: 150 });
@@ -326,7 +326,7 @@ async function onSalvarConcluirFicha(interaction) {
 
   const dadosPerfil = {
     guildId: interaction.guildId, userId: interaction.user.id, discordId: interaction.user.id,
-    nomeComum, dataNascimento: dataNascimento || perfilAtual?.dataNascimento || null,
+    nomeComum: nomeComum || perfilAtual?.nomeComum || null, anoNascimento: anoNascimento || perfilAtual?.anoNascimento || null,
     dataEntradaOmega: perfilAtual?.dataEntradaOmega || null,
     idade: idade || perfilAtual?.idade || 0, estado: estado || perfilAtual?.estado || null,
     pais: pais || perfilAtual?.pais || null, bio: bio || perfilAtual?.bio || null,
@@ -483,7 +483,7 @@ async function onAbaAvaliacao(interaction) {
   const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: targetId });
   const member = await interaction.guild.members.fetch(targetId).catch(() => null);
   if (!perfil) return responderFichaNoPainel(interaction, { content: '❌ Perfil não encontrado.', embeds: [], components: [] });
-  const embed = buildEmbedAvaliacao(perfil, member);
+  const embed = buildEmbedAvaliacao(perfil, member, { dono: targetId === interaction.user.id });
   const nav = buildNavegacaoNichosPerfil(targetId, 'avaliacao');
   return responderFichaNoPainel(interaction, { content: '', embeds: [embed], components: compactarLinhasComponentes(nav) });
 }
@@ -565,7 +565,7 @@ async function onModalBuscarPerfilNick(interaction) {
   const termoRegex = new RegExp(termo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const perfil = await PerfilMembro.findOne({
     guildId: interaction.guildId,
-    $or: [{ nick_principal: termoRegex }, { nomeComum: termoRegex }, { nicks_secundarios: termoRegex }, { nickJogo: termoRegex }]
+    $or: [{ nick_principal: termoRegex }, { nicks_secundarios: termoRegex }, { nickJogo: termoRegex }]
   });
 
   if (!perfil) {

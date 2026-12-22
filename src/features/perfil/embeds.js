@@ -1,6 +1,6 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { CATEGORIAS_META } = require('./constants');
-const { calcularIdade } = require('./validation');
+const { idadeDoPerfil } = require('../lgpd/service');
 const { calcularCategorias } = require('../../data/mapa_indicadores');
 const { getTitulosDoJogador } = require('../../data/titulos');
 
@@ -31,7 +31,7 @@ function sanitizeValue(value, fallback = 'Não informado') {
 }
 
 function obterNomeExibicao(perfil, membro) {
-  return perfil?.nick_principal || perfil?.nomeComum || perfil?.nickJogo || membro?.displayName || membro?.user?.username || 'Jogador';
+  return perfil?.nick_principal || perfil?.nickJogo || membro?.displayName || membro?.user?.username || 'Jogador';
 }
 
 function criarLinhaCategoria(categoria, percentual) {
@@ -155,8 +155,8 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
 
 function buildEmbedFicha(perfil, member) {
   const nickPrincipal = perfil?.nick_principal || perfil?.nickJogo || member?.displayName || 'Não informado';
-  const nomeComum = perfil?.nomeComum || member?.displayName || member?.user?.username || 'Jogador';
-  const idade = Number(perfil?.idade) || calcularIdade(perfil?.dataNascimento);
+  const nomeComum = perfil?.nomeRealExibir ? perfil?.nomeComum : null; // nick é a identidade pública
+  const idade = idadeDoPerfil(perfil);
   const estado = perfil?.estado || 'Não informado';
   const pais = perfil?.pais || 'Não informado';
   const bio = perfil?.bio || 'Sem bio por enquanto.';
@@ -172,7 +172,7 @@ function buildEmbedFicha(perfil, member) {
   const nicksSecundarios = Array.isArray(perfil?.nicks_secundarios) ? perfil.nicks_secundarios.filter(Boolean) : [];
 
   let descricao = `⭐ **NICK PRINCIPAL:** \`${nickPrincipal.toUpperCase()}\`\n`;
-  descricao += `👤 **Nome:** ${nomeComum}`;
+  if (nomeComum) descricao += `👤 **Nome:** ${nomeComum}`;
   if (idade > 0) descricao += ` (${idade} anos)`;
   descricao += ` • 🌍 ${estado} - ${pais}\n`;
   if (nicksSecundarios.length > 0) {
@@ -203,7 +203,7 @@ function buildEmbedFicha(perfil, member) {
     .setFooter({ text: '📊 Use os botões abaixo para navegar pelas outras abas do perfil' });
 
   if (member) {
-    embed.setAuthor({ name: `${nickPrincipal} • ${nomeComum}`, iconURL: member.user.displayAvatarURL({ dynamic: true }) });
+    embed.setAuthor({ name: nomeComum ? `${nickPrincipal} • ${nomeComum}` : nickPrincipal, iconURL: member.user.displayAvatarURL({ dynamic: true }) });
   }
 
   return embed;
@@ -211,7 +211,7 @@ function buildEmbedFicha(perfil, member) {
 
 // ─── ABA 2: Avaliação (8 Categorias) ─────────────────────────────────────────
 
-function buildEmbedAvaliacao(perfil, member) {
+function buildEmbedAvaliacao(perfil, member, { dono = false } = {}) {
   const nickPrincipal = perfil?.nick_principal || perfil?.nickJogo || member?.displayName || 'Jogador';
   const categorias = calcularCategorias(perfil?.indicadoresDetalhados || {});
 
@@ -225,20 +225,24 @@ function buildEmbedAvaliacao(perfil, member) {
     ? Math.round(Object.values(categoriasAtuais).reduce((a, b) => a + b, 0) / Object.keys(categoriasAtuais).length)
     : 0;
 
+  if (perfil?.avaliacaoVisivel === false && !dono) {
+    return new EmbedBuilder().setTitle(`📊 AUTOAVALIAÇÃO • ${nickPrincipal.toUpperCase()}`)
+      .setDescription('🔒 O membro escolheu não mostrar a autoavaliação dele.').setColor('#00C2FF');
+  }
   const linhasCategorias = Object.entries(CATEGORIAS_META)
     .map(([key, meta]) => `${meta.emoji} **${meta.label}:** ${formatarBarra(categoriasAtuais[key])} \`${categoriasAtuais[key]}%\``)
     .join('\n');
 
   const embed = new EmbedBuilder()
-    .setTitle(`📊 AVALIAÇÃO TÉCNICA • ${nickPrincipal.toUpperCase()}`)
-    .setDescription(`Índices técnicos calculados a partir da avaliação de **75 indicadores** competitivos.\n\n${linhasCategorias}`)
+    .setTitle(`📊 AUTOAVALIAÇÃO • ${nickPrincipal.toUpperCase()}`)
+    .setDescription(`Carta do jogador: autoavaliação de **75 indicadores** feita pelo próprio membro para ver pontos de melhoria.\n\n${linhasCategorias}`)
     .addFields({
       name: '📈 Média Geral',
       value: `${formatarBarra(media)} \`${media}%\`\n*(${totalPreenchidas}/8 categorias avaliadas)*`,
       inline: false
     })
     .setColor('#00C2FF')
-    .setFooter({ text: 'Baseado em 75 indicadores avaliados por avaliador interno | Use os botões para navegar' });
+    .setFooter({ text: 'Autoavaliação do membro — editável/apagável por ele | Use os botões para navegar' });
 
   if (member) {
     embed.setAuthor({ name: `${nickPrincipal} • ${member.displayName}`, iconURL: member.user.displayAvatarURL({ dynamic: true }) });

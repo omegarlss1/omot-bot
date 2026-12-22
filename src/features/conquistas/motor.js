@@ -14,7 +14,7 @@
 const { CONQUISTAS, conquistaPorId, conquistaPorNumero, conquistasDaCategoria } = require('./catalogo');
 
 const CAMPOS_FICHA_COMPLETA = [
-  'nomeComum', 'dataNascimento', 'estado', 'pais', 'bio', 'claAtual',
+  'anoNascimento', 'estado', 'pais', 'bio', 'claAtual',
   'nick_principal', 'modoFavorito', 'controleTipo', 'input',
   'rankX1', 'rankX2', 'picoRank'
 ];
