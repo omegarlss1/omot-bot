@@ -8,6 +8,7 @@ const { criarCanaisTime } = require('../permissions');
 const { minimoTimesFormato } = require('./formatos');
 const { detectarDuplicidadeManual } = require('./torreControle');
 const { limitacaoAtivaDe, formatarDataBR } = require('../../denuncias/service');
+const { idsEquivalentesDiscord } = require('../../identidade/service');
 
 // Limitação de participação oficial (denúncias/toxicidade): pausa a
 // inscrição em campeonato oficial sem exposição. Para o próprio
@@ -79,12 +80,16 @@ async function listarInscricoes(campeonatoId) {
   return Time.find({ campeonatoId }).sort({ criadoEm: 1 });
 }
 
-async function jogadorJaInscrito(campeonatoId, userId) {
+// Inscrição enxerga a Pessoa Ômega: conta secundária/trocada da
+// mesma pessoa não duplica inscrição. Sem vínculo, userId como antes.
+async function jogadorJaInscrito(campeonatoId, userId, guildId = null) {
+  let ids = [String(userId)];
+  if (guildId) ids = await idsEquivalentesDiscord({ guildId, discordId: userId }).catch(() => ids);
   const time = await Time.findOne({
     campeonatoId,
     $or: [
-      { capitaoId: userId },
-      { 'jogadores.userId': userId }
+      { capitaoId: { $in: ids } },
+      { 'jogadores.userId': { $in: ids } }
     ]
   }).lean();
   return Boolean(time);
@@ -103,7 +108,7 @@ async function adicionarJogadorAoTime({ guild, campeonato, time, capitaoId, memb
   if (!campeonato || !time || !member) throw new InscricaoError('Dados do jogador incompletos.', 'INSCRICAO_DADOS_INVALIDOS');
   if (time.capitaoId !== capitaoId) throw new InscricaoError('Apenas o capitão pode adicionar jogadores.', 'INSCRICAO_NAO_CAPITAO');
   if (time.jogadores.length >= campeonato.maxJogadoresPorTime) throw new InscricaoError('O time já está completo.', 'TIME_COMPLETO');
-  if (await jogadorJaInscrito(campeonato._id, member.id)) throw new InscricaoError('Este jogador já está inscrito neste campeonato.', 'INSCRICAO_DUPLICADA');
+  if (await jogadorJaInscrito(campeonato._id, member.id, guild?.id || campeonato.guildId)) throw new InscricaoError('Este jogador já está inscrito neste campeonato.', 'INSCRICAO_DUPLICADA');
   await garantirSemLimitacao(guild.id, [member.id]);
   const perfil = await PerfilMembro.findOne({ guildId: guild.id, userId: member.id });
   const dados = validarInscricao({ member, perfil, ranksDisponiveis: [campeonato.rank] });
@@ -152,7 +157,7 @@ async function inscreverCapitao({ guild, member, campeonato, nomeTime }) {
     throw new InscricaoError('Inscrições não estão abertas.', 'INSCRICAO_FECHADAS');
   }
   validarLimiteConfigurado(campeonato);
-  if (await jogadorJaInscrito(campeonato._id, member.id)) {
+  if (await jogadorJaInscrito(campeonato._id, member.id, guild?.id || campeonato.guildId)) {
     throw new InscricaoError('Você já está inscrito neste campeonato.', 'INSCRICAO_DUPLICADA');
   }
   await garantirSemLimitacao(guild.id, [member.id], { proprioId: member.id });
@@ -230,7 +235,7 @@ async function inscreverTimeCompleto({ guild, campeonato, capitao, nickCapitao, 
       throw new InscricaoError('Informe um nick válido de até 20 caracteres para cada jogador.', 'TIME_NICK_INVALIDO');
     }
   }
-  if (await jogadorJaInscrito(campeonato._id, capitao.id)) {
+  if (await jogadorJaInscrito(campeonato._id, capitao.id, campeonato.guildId)) {
     throw new InscricaoError('Você já está inscrito neste campeonato.', 'INSCRICAO_DUPLICADA');
   }
   await garantirSemLimitacao(guild.id, ids, { proprioId: capitao.id });
@@ -251,7 +256,7 @@ async function inscreverTimeCompleto({ guild, campeonato, capitao, nickCapitao, 
   }];
 
   for (const integrante of jogadores) {
-    if (await jogadorJaInscrito(campeonato._id, integrante.member.id)) {
+    if (await jogadorJaInscrito(campeonato._id, integrante.member.id, campeonato.guildId)) {
       throw new InscricaoError(`<@${integrante.member.id}> já está inscrito neste campeonato.`, 'INSCRICAO_DUPLICADA');
     }
     const perfil = await PerfilMembro.findOne({ guildId: guild.id, userId: integrante.member.id });

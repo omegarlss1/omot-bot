@@ -10,6 +10,8 @@ const crypto = require('crypto');
 const PessoaOmega = require('../../db/models/pessoaOmega');
 const VinculoIdentidade = require('../../db/models/vinculoIdentidade');
 const AuditoriaIdentidade = require('../../db/models/auditoriaIdentidade');
+const SolicitacaoIdentidade = require('../../db/models/solicitacaoIdentidade');
+const HistoricoPessoa = require('../../db/models/historicoPessoa');
 
 function gerarPessoaId() {
   return `p_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -20,7 +22,7 @@ async function auditar(modelos, dados) {
 }
 
 function modelosPadrao() {
-  return { Pessoa: PessoaOmega, Vinculo: VinculoIdentidade, Auditoria: AuditoriaIdentidade };
+  return { Pessoa: PessoaOmega, Vinculo: VinculoIdentidade, Auditoria: AuditoriaIdentidade, Solicitacao: SolicitacaoIdentidade, Historico: HistoricoPessoa };
 }
 
 async function buscarVinculo(modelos, guildId, provedor, idExterno) {
@@ -129,7 +131,113 @@ async function migrarIdentidades({ colecoes }, modelos = modelosPadrao()) {
   return { pessoasCriadas, registrosCarimbados };
 }
 
+
+// --- Resolução por pessoa (rankings/campeonatos) ---
+async function mapaPessoasDiscord({ guildId }, modelos = modelosPadrao()) {
+  const mapa = new Map();
+  if (!modelos.Vinculo.find) return mapa;
+  const q = modelos.Vinculo.find({ guildId, provedor: 'discord' });
+  const vinculos = q.lean ? await q.lean() : await q;
+  for (const v of vinculos || []) mapa.set(String(v.idExterno), v.pessoaId);
+  return mapa;
+}
+async function idsDiscordDaPessoa({ guildId, pessoaId }, modelos = modelosPadrao()) {
+  if (!pessoaId || !modelos.Vinculo.find) return [];
+  const q = modelos.Vinculo.find({ guildId, pessoaId, provedor: 'discord' });
+  const vinculos = q.lean ? await q.lean() : await q;
+  return (vinculos || []).map((v) => String(v.idExterno));
+}
+async function idsEquivalentesDiscord({ guildId, discordId }, modelos = modelosPadrao()) {
+  const pessoaId = await pessoaDoDiscord({ guildId, discordId }, modelos);
+  if (!pessoaId) return [String(discordId)];
+  const ids = await idsDiscordDaPessoa({ guildId, pessoaId }, modelos);
+  return [...new Set([String(discordId), ...ids])];
+}
+
+// --- Troca de conta: código da conta antiga OU aprovação da direção ---
+function hashCodigo(codigo) { return crypto.createHash('sha256').update(String(codigo)).digest('hex'); }
+async function gerarCodigoTroca({ guildId, discordId }, modelos = modelosPadrao()) {
+  const pessoaId = await pessoaDoDiscord({ guildId, discordId }, modelos);
+  if (!pessoaId) return { ok: false, motivo: 'sem-pessoa' };
+  if (!(await ehPrincipalAtiva({ guildId, discordId }, modelos))) return { ok: false, motivo: 'nao-principal' };
+  const codigo = crypto.randomBytes(4).toString('hex').toUpperCase();
+  await modelos.Solicitacao.create({ guildId, tipo: 'codigo-troca', solicitanteDiscordId: String(discordId), pessoaId, codigoHash: hashCodigo(codigo), status: 'pendente', expiraEm: new Date(Date.now() + 30 * 60 * 1000) });
+  await auditar(modelos, { guildId, pessoaId, acao: 'codigo-troca-gerado' });
+  return { ok: true, codigo };
+}
+async function usarCodigoTroca({ guildId, novoDiscordId, codigo }, modelos = modelosPadrao()) {
+  const sol = await modelos.Solicitacao.findOne({ guildId, tipo: 'codigo-troca', codigoHash: hashCodigo(String(codigo || '').trim().toUpperCase()), status: 'pendente' }).lean();
+  if (!sol) return { ok: false, motivo: 'codigo-invalido' };
+  if (sol.expiraEm && new Date(sol.expiraEm) < new Date()) return { ok: false, motivo: 'codigo-expirado' };
+  const r = await trocarContaDiscord({ guildId, pessoaId: sol.pessoaId, novoDiscordId, metodoVerificacao: 'codigo-conta-antiga' }, modelos);
+  if (r.ok && modelos.Solicitacao.updateOne) {
+    await modelos.Solicitacao.updateOne({ guildId, codigoHash: sol.codigoHash }, { $set: { status: 'usada', decididoEm: new Date() } });
+  }
+  return r;
+}
+async function criarSolicitacao({ guildId, tipo, solicitanteDiscordId, nickHistorico = null, prova = null }, modelos = modelosPadrao()) {
+  const pessoaId = await pessoaDoDiscord({ guildId, discordId: solicitanteDiscordId }, modelos);
+  let pessoaAlvoId = null;
+  if (tipo === 'reivindicacao' && nickHistorico && modelos.Pessoa.find) {
+    const alvo = normalizarNick(nickHistorico);
+    const q = modelos.Pessoa.find({ guildId, status: 'historica' });
+    const historicas = q.lean ? await q.lean() : await q;
+    const achada = (historicas || []).find((p) => normalizarNick(p.nomeExibicao) === alvo
+      || (p.aliases || []).some((a) => normalizarNick(a.nome) === alvo));
+    // Nick parecido/exato só localiza candidato: nada transfere sem
+    // validação humana (decidirSolicitacao pela direção).
+    if (achada) pessoaAlvoId = achada.pessoaId;
+  }
+  const sol = await modelos.Solicitacao.create({ guildId, tipo, solicitanteDiscordId: String(solicitanteDiscordId), pessoaId, pessoaAlvoId, nickHistorico, prova, status: 'pendente' });
+  await auditar(modelos, { guildId, pessoaId, acao: `solicitacao-${tipo}` });
+  return sol;
+}
+function normalizarNick(n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+// Decisão da direção (Alex/ADM). Aprovar troca: conta do solicitante
+// vira principal da pessoa dele. Aprovar reivindicação: histórico
+// funde na pessoa histórica (sobrevivente), conta vira principal
+// dela, pessoa anterior arquivada — tudo auditado, reversível no
+// registro. Conflito com outra pessoa nunca transfere automático.
+async function decidirSolicitacao({ guildId, solicitacaoId, aprovar, atorId }, modelos = modelosPadrao()) {
+  const sol = await modelos.Solicitacao.findOne({ guildId, _id: solicitacaoId }).lean()
+    || (modelos.Solicitacao.docs || []).find((d) => String(d._id) === String(solicitacaoId));
+  if (!sol || sol.status !== 'pendente') return { ok: false, motivo: 'nao-pendente' };
+  const fechar = async (status) => {
+    if (modelos.Solicitacao.updateOne) await modelos.Solicitacao.updateOne({ guildId, _id: sol._id }, { $set: { status, decididoPor: atorId, decididoEm: new Date() } });
+    else Object.assign(sol, { status, decididoPor: atorId });
+  };
+  if (!aprovar) { await fechar('recusada'); await auditar(modelos, { guildId, pessoaId: sol.pessoaId, acao: 'solicitacao-recusada', detalhe: sol.tipo, atorId }); return { ok: true, status: 'recusada' }; }
+  let r;
+  if (sol.tipo === 'troca-aprovacao') {
+    // Solicitante é a conta NOVA; pessoa alvo vem do nick/prova validado
+    // pela direção e gravado em pessoaAlvoId, ou a própria pessoa.
+    const pessoaId = sol.pessoaAlvoId || sol.pessoaId;
+    if (!pessoaId) return { ok: false, motivo: 'sem-pessoa-alvo' };
+    r = await trocarContaDiscord({ guildId, pessoaId, novoDiscordId: sol.solicitanteDiscordId, metodoVerificacao: 'aprovacao-direcao', atorId }, modelos);
+  } else if (sol.tipo === 'reivindicacao') {
+    if (!sol.pessoaAlvoId) return { ok: false, motivo: 'historico-nao-localizado' };
+    const atual = await buscarVinculo(modelos, guildId, 'discord', sol.solicitanteDiscordId);
+    if (atual && atual.pessoaId !== sol.pessoaAlvoId && modelos.Vinculo.updateOne) {
+      await modelos.Vinculo.updateOne({ guildId, provedor: 'discord', idExterno: String(sol.solicitanteDiscordId) },
+        { $set: { pessoaId: sol.pessoaAlvoId, principal: true, status: 'ativa', metodoVerificacao: 'reivindicacao-validada' } });
+      if (modelos.Pessoa.updateOne) await modelos.Pessoa.updateOne({ guildId, pessoaId: atual.pessoaId }, { $set: { status: 'arquivada' } });
+      await auditar(modelos, { guildId, pessoaId: sol.pessoaAlvoId, acao: 'fusao-reivindicacao', detalhe: atual.pessoaId, atorId });
+    } else if (!atual) {
+      await vincularConta({ guildId, pessoaId: sol.pessoaAlvoId, provedor: 'discord', idExterno: sol.solicitanteDiscordId, principal: true, metodoVerificacao: 'reivindicacao-validada', atorId }, modelos);
+    }
+    if (modelos.Pessoa.updateOne) await modelos.Pessoa.updateOne({ guildId, pessoaId: sol.pessoaAlvoId }, { $set: { status: 'ativa' } });
+    r = { ok: true };
+  } else return { ok: false, motivo: 'tipo-invalido' };
+  if (!r.ok) return r;
+  await fechar('aprovada');
+  await auditar(modelos, { guildId, pessoaId: sol.pessoaAlvoId || sol.pessoaId, acao: 'solicitacao-aprovada', detalhe: sol.tipo, atorId });
+  return { ok: true, status: 'aprovada' };
+}
+
 module.exports = {
   gerarPessoaId, garantirPessoaDiscord, pessoaDoDiscord, ehPrincipalAtiva,
-  vincularConta, trocarContaDiscord, criarPessoaHistorica, migrarIdentidades
+  vincularConta, trocarContaDiscord, criarPessoaHistorica, migrarIdentidades,
+  mapaPessoasDiscord, idsDiscordDaPessoa, idsEquivalentesDiscord,
+  gerarCodigoTroca, usarCodigoTroca, criarSolicitacao, decidirSolicitacao, normalizarNick
 };

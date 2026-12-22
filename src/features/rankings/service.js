@@ -39,7 +39,7 @@ function idDiscordDoJogador(jogador) {
 // times: Map id -> { jogadores: [...] , posicaoFinal, campeonatoId }
 // campeonatos: Map id -> { status, dataEvento/criadoEm }
 // perfis: Map userId -> nick_principal
-function calcularRanking({ partidas = [], times = new Map(), campeonatos = new Map(), perfis = new Map(), temporada }) {
+function calcularRanking({ partidas = [], times = new Map(), campeonatos = new Map(), perfis = new Map(), temporada, mapaPessoas = new Map() }) {
   const { inicio, fim } = janelaTemporada(temporada);
   const naJanela = (data) => {
     if (!data) return false;
@@ -47,14 +47,22 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
     return t >= inicio.getTime() && t < fim.getTime();
   };
   const porJogador = new Map();
+  // Chave é a Pessoa Ômega quando há vínculo: secundária/troca de
+  // conta não duplica posição nem racha histórico. Sem vínculo,
+  // compatível com userId como antes.
+  const chaveDe = (userId) => mapaPessoas.get(String(userId)) || String(userId);
   const linha = (userId, nick) => {
-    if (!porJogador.has(userId)) {
-      porJogador.set(userId, {
-        userId, nick: perfis.get(userId) || nick || null,
+    const chave = chaveDe(userId);
+    if (!porJogador.has(chave)) {
+      porJogador.set(chave, {
+        userId: String(userId), pessoaId: mapaPessoas.get(String(userId)) || null,
+        nick: perfis.get(userId) || nick || null,
         vitorias: 0, participacoes: 0, titulos: 0, vices: 0
       });
     }
-    return porJogador.get(userId);
+    const l = porJogador.get(chave);
+    if (!l.nick && (perfis.get(userId) || nick)) l.nick = perfis.get(userId) || nick;
+    return l;
   };
 
   for (const partida of partidas) {
@@ -64,9 +72,11 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
       const time = times.get(String(timeId));
       if (!time) continue;
       const venceu = partida.vencedorId && String(partida.vencedorId) === String(timeId);
+      const vistos = new Set();
       for (const jogador of time.jogadores || []) {
         const userId = idDiscordDoJogador(jogador);
-        if (!userId) continue;
+        if (!userId || vistos.has(chaveDe(userId))) continue;
+        vistos.add(chaveDe(userId));
         const l = linha(userId, jogador.nickSnapshot);
         l.participacoes += 1;
         if (venceu) l.vitorias += 1;
@@ -80,9 +90,11 @@ function calcularRanking({ partidas = [], times = new Map(), campeonatos = new M
     if (!campeonato || campeonato.status !== 'FINALIZADO') continue;
     if (!naJanela(campeonato.dataEvento || campeonato.updatedAt || campeonato.criadoEm)) continue;
     if (time.posicaoFinal !== 1 && time.posicaoFinal !== 2) continue;
+    const vistosTitulo = new Set();
     for (const jogador of time.jogadores || []) {
       const userId = idDiscordDoJogador(jogador);
-      if (!userId) continue;
+      if (!userId || vistosTitulo.has(chaveDe(userId))) continue;
+      vistosTitulo.add(chaveDe(userId));
       const l = linha(userId, jogador.nickSnapshot);
       if (time.posicaoFinal === 1) l.titulos += 1;
       else l.vices += 1;
@@ -122,7 +134,7 @@ function paginar(linhas, pagina = 0, porPagina = 10) {
 }
 
 function paginaDoJogador(linhas, userId, porPagina = 10) {
-  const idx = linhas.findIndex((l) => l.userId === String(userId));
+  const idx = linhas.findIndex((l) => l.userId === String(userId) || (l.pessoaId && l.pessoaId === String(userId)));
   return idx < 0 ? 0 : Math.floor(idx / porPagina);
 }
 

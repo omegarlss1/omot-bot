@@ -1,0 +1,5 @@
+{ "fonte": "copafacil", "pessoas": [
+  { "chave": "ficticio-1", "nomeExibicao": "Jogadora Fictícia",
+    "aliases": [{ "nome": "ficticia", "fonte": "Edição Exemplo", "periodo": "2024" }],
+    "historico": [{ "chave": "ed-exemplo", "edicao": "Edição Exemplo", "dataEdicao": "2024-01-01", "colocacao": 1, "equipe": "Dupla Exemplo", "estatisticas": { "gols": 3, "wo": false } }] }
+] }

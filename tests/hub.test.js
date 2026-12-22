@@ -9,7 +9,7 @@ const { deveRepostar } = require('../src/features/hub/painelVivo');
 
 test('hub tem 9 botões reaproveitando handlers existentes', () => {
   const ids = buildHub().components.flatMap((r) => r.components.map((b) => b.data.custom_id));
-  assert.deepEqual(ids, ['btn_iniciar_ficha','hub_btn_campeonatos','btn_abrir_modal_jogar','hub_btn_call','btn_abrir_busca_nick','hub_btn_ajuda','hub_btn_jornada','hub_btn_rankings','hub_btn_denunciar']);
+  assert.deepEqual(ids, ['btn_iniciar_ficha','hub_btn_campeonatos','btn_abrir_modal_jogar','hub_btn_call','btn_abrir_busca_nick','hub_btn_ajuda','hub_btn_jornada','hub_btn_rankings','hub_btn_denunciar','hub_btn_conta']);
   assert.match(buildHub().embeds[0].data.title, /ÔMEGA/);
 });
 

@@ -248,6 +248,6 @@ test('/setup-painel-principal publica só o hub único, sem mensagem de funciona
   await cmd.execute(interaction);
   assert.equal(enviados.length, 1, 'só o hub, nada de segunda mensagem');
   const ids = enviados[0].components.flatMap((r) => r.components.map((b) => b.data.custom_id));
-  assert.deepEqual(ids, ['btn_iniciar_ficha', 'hub_btn_campeonatos', 'btn_abrir_modal_jogar', 'hub_btn_call', 'btn_abrir_busca_nick', 'hub_btn_ajuda', 'hub_btn_jornada', 'hub_btn_rankings', 'hub_btn_denunciar']);
+  assert.deepEqual(ids, ['btn_iniciar_ficha', 'hub_btn_campeonatos', 'btn_abrir_modal_jogar', 'hub_btn_call', 'btn_abrir_busca_nick', 'hub_btn_ajuda', 'hub_btn_jornada', 'hub_btn_rankings', 'hub_btn_denunciar', 'hub_btn_conta']);
   assert.match(String(editReplies[0]), /Hub publicado/);
 });

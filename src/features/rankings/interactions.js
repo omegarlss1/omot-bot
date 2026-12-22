@@ -7,6 +7,7 @@ const Campeonato = require('../../db/models/campeonato');
 const PerfilMembro = require('../../db/models/perfilMembro');
 const RankingTemporada = require('../../db/models/rankingTemporada');
 const { responderEfemero } = require('../hub/efemero');
+const { mapaPessoasDiscord, pessoaDoDiscord } = require('../identidade/service');
 const {
   temporadaDe, rotuloTemporada, calcularRanking, paginar, paginaDoJogador
 } = require('./service');
@@ -30,7 +31,8 @@ async function carregarRanking(guildId, temporada) {
     Campeonato.find({ guildId }).lean(),
     PerfilMembro.find({ guildId }).select('userId nick_principal').lean()
   ]);
-  const linhas = calcularRanking({
+  const mapaPessoas = await mapaPessoasDiscord({ guildId }).catch(() => new Map());
+  const linhas = calcularRanking({ mapaPessoas,
     partidas,
     times: new Map(times.map((t) => [String(t._id), t])),
     campeonatos: new Map(campeonatos.map((c) => [String(c._id), c])),
@@ -51,12 +53,13 @@ function medalha(posicao) {
   return { 1: '🥇', 2: '🥈', 3: '🥉' }[posicao] || '•';
 }
 
-function buildRanking(linhas, { temporada, pagina = 0, userId }) {
+function buildRanking(linhas, { temporada, pagina = 0, userId, pessoaId = null }) {
   const { pagina: p, totalPaginas, itens } = paginar(linhas, pagina, POR_PAGINA);
-  const minha = linhas.find((l) => l.userId === String(userId));
+  const ehMinha = (l) => l.userId === String(userId) || (pessoaId && l.pessoaId === pessoaId);
+  const minha = linhas.find(ehMinha);
   const corpo = itens.length
     ? itens.map((l) => {
-      const eu = l.userId === String(userId) ? ' ◀ você' : '';
+      const eu = ehMinha(l) ? ' ◀ você' : '';
       const feitos = [
         l.titulos ? `${l.titulos} título(s)` : null,
         l.vices ? `${l.vices} vice(s)` : null,
@@ -99,8 +102,9 @@ function buildRanking(linhas, { temporada, pagina = 0, userId }) {
 
 async function mostrar(interaction, temporada, pagina) {
   const linhas = await carregarRanking(interaction.guildId, temporada);
+  const pessoaId = await pessoaDoDiscord({ guildId: interaction.guildId, discordId: interaction.user.id }).catch(() => null);
   return responderEfemero(interaction, buildRanking(linhas, {
-    temporada, pagina, userId: interaction.user.id
+    temporada, pagina, userId: interaction.user.id, pessoaId
   }));
 }
 
@@ -118,8 +122,9 @@ async function onMinhaPosicao(interaction) {
   const linhas = await carregarRanking(interaction.guildId, temporada);
   return responderEfemero(interaction, buildRanking(linhas, {
     temporada,
-    pagina: paginaDoJogador(linhas, interaction.user.id, POR_PAGINA),
-    userId: interaction.user.id
+    pagina: paginaDoJogador(linhas, (await pessoaDoDiscord({ guildId: interaction.guildId, discordId: interaction.user.id }).catch(() => null)) || interaction.user.id, POR_PAGINA),
+    userId: interaction.user.id,
+    pessoaId: await pessoaDoDiscord({ guildId: interaction.guildId, discordId: interaction.user.id }).catch(() => null)
   }));
 }
 
