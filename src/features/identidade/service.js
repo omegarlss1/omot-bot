@@ -175,7 +175,7 @@ async function usarCodigoTroca({ guildId, novoDiscordId, codigo }, modelos = mod
   }
   return r;
 }
-async function criarSolicitacao({ guildId, tipo, solicitanteDiscordId, nickHistorico = null, prova = null }, modelos = modelosPadrao()) {
+async function criarSolicitacao({ guildId, tipo, solicitanteDiscordId, nickHistorico = null, nickAtualJogo = null, prova = null, evidencias = [] }, modelos = modelosPadrao()) {
   const pessoaId = await pessoaDoDiscord({ guildId, discordId: solicitanteDiscordId }, modelos);
   let pessoaAlvoId = null;
   if (tipo === 'reivindicacao' && nickHistorico && modelos.Pessoa.find) {
@@ -188,7 +188,7 @@ async function criarSolicitacao({ guildId, tipo, solicitanteDiscordId, nickHisto
     // validação humana (decidirSolicitacao pela direção).
     if (achada) pessoaAlvoId = achada.pessoaId;
   }
-  const sol = await modelos.Solicitacao.create({ guildId, tipo, solicitanteDiscordId: String(solicitanteDiscordId), pessoaId, pessoaAlvoId, nickHistorico, prova, status: 'pendente' });
+  const sol = await modelos.Solicitacao.create({ guildId, tipo, solicitanteDiscordId: String(solicitanteDiscordId), pessoaId, pessoaAlvoId, nickHistorico, nickAtualJogo, prova, evidencias, status: 'pendente' });
   await auditar(modelos, { guildId, pessoaId, acao: `solicitacao-${tipo}` });
   return sol;
 }
@@ -199,7 +199,7 @@ function normalizarNick(n) { return String(n || '').normalize('NFD').replace(/[\
 // funde na pessoa histórica (sobrevivente), conta vira principal
 // dela, pessoa anterior arquivada — tudo auditado, reversível no
 // registro. Conflito com outra pessoa nunca transfere automático.
-async function decidirSolicitacao({ guildId, solicitacaoId, aprovar, atorId }, modelos = modelosPadrao()) {
+async function decidirSolicitacao({ guildId, solicitacaoId, aprovar, atorId, evidenciasConfirmadas = [], resolverConflito = false }, modelos = modelosPadrao()) {
   const sol = await modelos.Solicitacao.findOne({ guildId, _id: solicitacaoId }).lean()
     || (modelos.Solicitacao.docs || []).find((d) => String(d._id) === String(solicitacaoId));
   if (!sol || sol.status !== 'pendente') return { ok: false, motivo: 'nao-pendente' };
@@ -208,6 +208,26 @@ async function decidirSolicitacao({ guildId, solicitacaoId, aprovar, atorId }, m
     else Object.assign(sol, { status, decididoPor: atorId });
   };
   if (!aprovar) { await fechar('recusada'); await auditar(modelos, { guildId, pessoaId: sol.pessoaId, acao: 'solicitacao-recusada', detalhe: sol.tipo, atorId }); return { ok: true, status: 'recusada' }; }
+  // Protocolo de reivindicação (proposta 21/12/2026): conflito entre
+  // dois reivindicantes congela — primeiro a chegar não ganha; Alex
+  // decide com resolverConflito. Pódio/título exige 2 evidências
+  // independentes confirmadas pela direção; sem pódio, declaração +
+  // nick atual no jogo + sem conflito basta.
+  if (sol.tipo === 'reivindicacao' && sol.pessoaAlvoId && modelos.Solicitacao.find) {
+    const q = modelos.Solicitacao.find({ guildId, tipo: 'reivindicacao', pessoaAlvoId: sol.pessoaAlvoId, status: 'pendente' });
+    const pendentes = q.lean ? await q.lean() : await q;
+    const outras = (pendentes || []).filter((o) => String(o._id) !== String(sol._id)
+      && String(o.solicitanteDiscordId) !== String(sol.solicitanteDiscordId));
+    if (outras.length && !resolverConflito) return { ok: false, motivo: 'conflito-congelado' };
+    if (modelos.Historico?.find) {
+      const qh = modelos.Historico.find({ guildId, pessoaId: sol.pessoaAlvoId });
+      const feitos = qh.lean ? await qh.lean() : await qh;
+      const temPodio = (feitos || []).some((f) => f.colocacao && f.colocacao <= 3);
+      const evid = new Set([...(sol.evidencias || []), ...evidenciasConfirmadas].filter(Boolean));
+      if (temPodio && evid.size < 2) return { ok: false, motivo: 'evidencias-insuficientes-podio' };
+      if (!temPodio && !sol.nickAtualJogo) return { ok: false, motivo: 'falta-nick-atual-jogo' };
+    }
+  }
   let r;
   if (sol.tipo === 'troca-aprovacao') {
     // Solicitante é a conta NOVA; pessoa alvo vem do nick/prova validado
@@ -235,9 +255,21 @@ async function decidirSolicitacao({ guildId, solicitacaoId, aprovar, atorId }, m
   return { ok: true, status: 'aprovada' };
 }
 
+// Disputa posterior: desvincula impostor e devolve histórico a
+// aguardando vínculo, auditado (sanção é decisão da direção).
+async function desvincularDisputa({ guildId, pessoaId, discordId, atorId }, modelos = modelosPadrao()) {
+  const vinculo = await buscarVinculo(modelos, guildId, 'discord', discordId);
+  if (!vinculo || vinculo.pessoaId !== pessoaId) return { ok: false, motivo: 'vinculo-nao-encontrado' };
+  if (modelos.Vinculo.updateOne) await modelos.Vinculo.updateOne(
+    { guildId, provedor: 'discord', idExterno: String(discordId) },
+    { $set: { principal: false, status: 'revogada', desvinculadoEm: new Date() } });
+  if (modelos.Pessoa.updateOne) await modelos.Pessoa.updateOne({ guildId, pessoaId }, { $set: { status: 'historica' } });
+  await auditar(modelos, { guildId, pessoaId, acao: 'disputa-desvinculado', atorId });
+  return { ok: true };
+}
 module.exports = {
   gerarPessoaId, garantirPessoaDiscord, pessoaDoDiscord, ehPrincipalAtiva,
   vincularConta, trocarContaDiscord, criarPessoaHistorica, migrarIdentidades,
   mapaPessoasDiscord, idsDiscordDaPessoa, idsEquivalentesDiscord,
-  gerarCodigoTroca, usarCodigoTroca, criarSolicitacao, decidirSolicitacao, normalizarNick
+  gerarCodigoTroca, usarCodigoTroca, criarSolicitacao, decidirSolicitacao, desvincularDisputa, normalizarNick
 };

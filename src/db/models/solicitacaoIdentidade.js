@@ -8,6 +8,8 @@ const s = new mongoose.Schema({
   pessoaId: { type: String, default: null, index: true },
   pessoaAlvoId: { type: String, default: null },
   nickHistorico: { type: String, default: null },
+  nickAtualJogo: { type: String, default: null },
+  evidencias: { type: [String], default: [] },
   prova: { type: String, default: null },
   codigoHash: { type: String, default: null },
   status: { type: String, enum: ['pendente', 'aprovada', 'recusada', 'usada', 'expirada'], default: 'pendente', index: true },

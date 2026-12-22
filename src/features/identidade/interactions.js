@@ -99,13 +99,15 @@ async function onModalAprovacao(interaction) {
 async function onReivindicar(interaction) {
   return interaction.showModal(modal('identidade_modal_reivindicar', 'Reivindicar meu histórico', [
     ['nick_historico', 'Seu nick na época (CopaFácil/jogo)', TextInputStyle.Short, 64],
-    ['prova', 'O que prova que esse histórico é seu?', TextInputStyle.Paragraph, 500]
+    ['nick_atual', 'Seu nick atual no jogo', TextInputStyle.Short, 64],
+    ['prova', 'Evidências (nunca senha/documento)', TextInputStyle.Paragraph, 500]
   ]));
 }
 async function onModalReivindicar(interaction) {
   await svc.criarSolicitacao({
     guildId: interaction.guildId, tipo: 'reivindicacao', solicitanteDiscordId: interaction.user.id,
     nickHistorico: interaction.fields.getTextInputValue('nick_historico'),
+    nickAtualJogo: interaction.fields.getTextInputValue('nick_atual'),
     prova: interaction.fields.getTextInputValue('prova')
   });
   return responderEfemero(interaction, {

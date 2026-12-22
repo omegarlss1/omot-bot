@@ -41,7 +41,7 @@ test('reivindicação só transfere com aprovação humana; fusão auditada', as
   const m = modelos();
   await importarHistoricas({ guildId: 'g1', dataset: exemplo }, m);
   await svc.garantirPessoaDiscord({ guildId: 'g1', discordId: '999' }, m);
-  const sol = await svc.criarSolicitacao({ guildId: 'g1', tipo: 'reivindicacao', solicitanteDiscordId: '999', nickHistorico: 'ficticia', prova: 'sou eu' }, m);
+  const sol = await svc.criarSolicitacao({ guildId: 'g1', tipo: 'reivindicacao', solicitanteDiscordId: '999', nickHistorico: 'ficticia', nickAtualJogo: 'ficticia2', prova: 'sou eu', evidencias: ['reconhecimento-direcao', 'controle-nick-jogo'] }, m);
   assert.ok(sol.pessoaAlvoId);
   // Antes da decisão, nada colou:
   assert.notEqual(await svc.pessoaDoDiscord({ guildId: 'g1', discordId: '999' }, m), sol.pessoaAlvoId);
@@ -86,4 +86,22 @@ test('telas do hub sem ID interno/telefone exposto', () => {
   const texto = JSON.stringify([buildConta(), buildTroca()]);
   assert.ok(!/p_[a-f0-9]{16}/.test(texto));
   assert.ok(texto.includes('Conta e histórico') || texto.includes('histórico'));
+});
+
+test('protocolo: pódio exige 2 evidências; conflito congela', async () => {
+  const m = modelos();
+  await importarHistoricas({ guildId: 'g1', dataset: exemplo }, m); // colocação 1
+  await svc.garantirPessoaDiscord({ guildId: 'g1', discordId: '999' }, m);
+  await svc.garantirPessoaDiscord({ guildId: 'g1', discordId: '888' }, m);
+  const a = await svc.criarSolicitacao({ guildId: 'g1', tipo: 'reivindicacao', solicitanteDiscordId: '999', nickHistorico: 'ficticia', nickAtualJogo: 'ficticia2', evidencias: ['reconhecimento-direcao'] }, m);
+  const semDuas = await svc.decidirSolicitacao({ guildId: 'g1', solicitacaoId: a._id, aprovar: true, atorId: 'admin' }, m);
+  assert.equal(semDuas.motivo, 'evidencias-insuficientes-podio');
+  await svc.criarSolicitacao({ guildId: 'g1', tipo: 'reivindicacao', solicitanteDiscordId: '888', nickHistorico: 'ficticia', nickAtualJogo: 'outra', evidencias: ['x', 'y'] }, m);
+  const congelado = await svc.decidirSolicitacao({ guildId: 'g1', solicitacaoId: a._id, aprovar: true, atorId: 'admin', evidenciasConfirmadas: ['controle-nick-jogo'] }, m);
+  assert.equal(congelado.motivo, 'conflito-congelado');
+  const resolvido = await svc.decidirSolicitacao({ guildId: 'g1', solicitacaoId: a._id, aprovar: true, atorId: 'admin', evidenciasConfirmadas: ['controle-nick-jogo'], resolverConflito: true }, m);
+  assert.equal(resolvido.ok, true);
+  const disputa = await svc.desvincularDisputa({ guildId: 'g1', pessoaId: a.pessoaAlvoId, discordId: '999', atorId: 'admin' }, m);
+  assert.equal(disputa.ok, true);
+  assert.equal(m.Pessoa.docs.find((p) => p.pessoaId === a.pessoaAlvoId).status, 'historica');
 });
