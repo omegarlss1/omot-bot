@@ -78,7 +78,7 @@ function buildMinhaJornada(jornada) {
   const botoes = [];
   if (etapa === 'visitante') {
     botoes.push(
-      new ButtonBuilder().setCustomId('jornada_aderir').setLabel('Quero aderir à Ômega').setEmoji('Ω').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('jornada_aderir').setLabel('Quero aderir à Ômega').setEmoji('🏛️').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('jornada_conhecer').setLabel('Conhecer a Ômega').setEmoji('🏛️').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('jornada_desbloqueia').setLabel('O que desbloqueia').setEmoji('🔓').setStyle(ButtonStyle.Secondary)
     );

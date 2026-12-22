@@ -33,3 +33,17 @@ test('deveRepostar respeita limiar e cooldown', () => {
   assert.equal(deveRepostar({ mensagensDesdePainel: 15, limiarMensagens: 15, ultimoRepostEm: new Date(agora - 1000), cooldownMs: 600000 }, agora), false);
   assert.equal(deveRepostar({ mensagensDesdePainel: 20, limiarMensagens: 15, ultimoRepostEm: new Date(agora - 700000), cooldownMs: 600000 }, agora), true);
 });
+
+test('emojis dos botões do hub são unicode válidos (Ω não é emoji)', () => {
+  const botoes = [...buildHub().components, ...buildPainelLfg().components]
+    .flatMap((r) => r.components);
+  for (const b of botoes) {
+    const nome = b.data.emoji?.name;
+    assert.ok(nome, `botão ${b.data.custom_id} sem emoji`);
+    // Discord só aceita emoji unicode de verdade (Extended_Pictographic) ou custom com id;
+    // símbolos como Ω/Ω são recusados com COMPONENT_INVALID_EMOJI.
+    assert.match(nome, /\p{Extended_Pictographic}/u, `emoji inválido em ${b.data.custom_id}: ${nome}`);
+  }
+  const conta = botoes.find((b) => b.data.custom_id === 'hub_btn_conta');
+  assert.equal(conta.data.emoji.name, '🔑');
+});
