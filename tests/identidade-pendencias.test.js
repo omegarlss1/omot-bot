@@ -105,3 +105,21 @@ test('protocolo: pódio exige 2 evidências; conflito congela', async () => {
   assert.equal(disputa.ok, true);
   assert.equal(m.Pessoa.docs.find((p) => p.pessoaId === a.pessoaAlvoId).status, 'historica');
 });
+
+test('caminho A: busca por alias, fundamento, título exige duas evidências', async () => {
+  const m = modelos();
+  await importarHistoricas({ guildId: 'g1', dataset: exemplo }, m);
+  await svc.garantirPessoaDiscord({ guildId: 'g1', discordId: '999' }, m);
+  const achadas = await svc.buscarHistoricas({ guildId: 'g1', termo: 'ficticia' }, m);
+  assert.equal(achadas.length, 1);
+  assert.equal(achadas[0].titulos, 1);
+  assert.equal(achadas[0].bloqueada, false);
+  const uma = await svc.vincularManualDirecao({ guildId: 'g1', discordId: '999', pessoaId: achadas[0].pessoaId, fundamentos: ['reconheco-pessoalmente'], atorId: 'alex' }, m);
+  assert.equal(uma.motivo, 'evidencias-insuficientes-podio');
+  const duas = await svc.vincularManualDirecao({ guildId: 'g1', discordId: '999', pessoaId: achadas[0].pessoaId, fundamentos: ['reconheco-pessoalmente', 'whatsapp-conhecido'], atorId: 'alex' }, m);
+  assert.equal(duas.ok, true);
+  assert.equal(await svc.pessoaDoDiscord({ guildId: 'g1', discordId: '999' }, m), achadas[0].pessoaId);
+  assert.ok(m.Auditoria.docs.some((a) => a.acao === 'vinculo-manual-direcao' && a.detalhe.includes('reconheco-pessoalmente')));
+  const conflito = await svc.vincularManualDirecao({ guildId: 'g1', discordId: '888', pessoaId: achadas[0].pessoaId, fundamentos: ['reconheco-pessoalmente', 'aval-vinculado'], atorId: 'alex' }, m);
+  assert.equal(conflito.motivo, 'ja-vinculada-conflito');
+});

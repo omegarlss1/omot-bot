@@ -267,9 +267,85 @@ async function desvincularDisputa({ guildId, pessoaId, discordId, atorId }, mode
   await auditar(modelos, { guildId, pessoaId, acao: 'disputa-desvinculado', atorId });
   return { ok: true };
 }
+// --- Operacionalização aprovada: busca + clique, ID nunca exibido ---
+const FUNDAMENTOS = ['reconheco-pessoalmente', 'whatsapp-conhecido', 'controle-nick-jogo', 'aval-vinculado'];
+async function buscarHistoricas({ guildId, termo }, modelos = modelosPadrao()) {
+  const alvo = normalizarNick(termo);
+  if (!alvo || !modelos.Pessoa.find) return [];
+  const q = modelos.Pessoa.find({ guildId });
+  const pessoas = q.lean ? await q.lean() : await q;
+  const candidatos = (pessoas || []).filter((p) => p.status !== 'arquivada' && (
+    normalizarNick(p.nomeExibicao).includes(alvo)
+    || (p.aliases || []).some((a) => normalizarNick(a.nome).includes(alvo))));
+  const saida = [];
+  for (const p of candidatos.slice(0, 25)) {
+    let titulos = 0; let edicoes = 0;
+    if (modelos.Historico?.find) {
+      const qh = modelos.Historico.find({ guildId, pessoaId: p.pessoaId });
+      const feitos = qh.lean ? await qh.lean() : await qh;
+      edicoes = (feitos || []).length;
+      titulos = (feitos || []).filter((f) => f.colocacao === 1).length;
+    }
+    saida.push({
+      pessoaId: p.pessoaId, nomeExibicao: p.nomeExibicao,
+      aliases: (p.aliases || []).map((a) => a.nome),
+      status: p.status, titulos, edicoes,
+      bloqueada: p.status === 'ativa'
+    });
+  }
+  return saida.sort((a, b) => (a.bloqueada - b.bloqueada));
+}
+// Núcleo da fusão: Discord vira principal da histórica, provisória
+// arquivada, auditoria com aprovador+fundamento.
+async function fundirNaHistorica({ guildId, discordId, pessoaId, fundamentos = [], atorId }, modelos = modelosPadrao()) {
+  const atual = await buscarVinculo(modelos, guildId, 'discord', discordId);
+  if (atual && atual.pessoaId !== pessoaId && modelos.Vinculo.updateOne) {
+    await modelos.Vinculo.updateOne({ guildId, provedor: 'discord', idExterno: String(discordId) },
+      { $set: { pessoaId, principal: true, status: 'ativa', metodoVerificacao: 'vinculo-direcao' } });
+    if (modelos.Pessoa.updateOne) await modelos.Pessoa.updateOne({ guildId, pessoaId: atual.pessoaId }, { $set: { status: 'arquivada' } });
+  } else if (!atual) {
+    const r = await vincularConta({ guildId, pessoaId, provedor: 'discord', idExterno: discordId, principal: true, metodoVerificacao: 'vinculo-direcao', atorId }, modelos);
+    if (!r.ok) return r;
+  }
+  if (modelos.Pessoa.updateOne) await modelos.Pessoa.updateOne({ guildId, pessoaId }, { $set: { status: 'ativa' } });
+  await auditar(modelos, { guildId, pessoaId, acao: 'vinculo-manual-direcao', detalhe: fundamentos.join(','), atorId });
+  return { ok: true };
+}
+async function resumoHistorica({ guildId, pessoaId }, modelos = modelosPadrao()) {
+  const pessoa = await modelos.Pessoa.findOne({ guildId, pessoaId }).lean();
+  if (!pessoa) return null;
+  let titulos = 0; let edicoes = 0;
+  if (modelos.Historico?.find) {
+    const qh = modelos.Historico.find({ guildId, pessoaId });
+    const feitos = qh.lean ? await qh.lean() : await qh;
+    edicoes = (feitos || []).length;
+    titulos = (feitos || []).filter((f) => f.colocacao === 1).length;
+  }
+  return { pessoaId, nomeExibicao: pessoa.nomeExibicao, aliases: (pessoa.aliases || []).map((a) => a.nome), status: pessoa.status, titulos, edicoes, bloqueada: pessoa.status === 'ativa' };
+}
+async function vincularManualDirecao({ guildId, discordId, pessoaId, fundamentos = [], atorId }, modelos = modelosPadrao()) {
+  const pessoa = await modelos.Pessoa.findOne({ guildId, pessoaId }).lean();
+  if (!pessoa) return { ok: false, motivo: 'pessoa-nao-encontrada' };
+  if (pessoa.status === 'ativa') {
+    const principal = await modelos.Vinculo.findOne({ guildId, pessoaId, provedor: 'discord', principal: true, status: 'ativa' }).lean();
+    if (principal && String(principal.idExterno) !== String(discordId)) return { ok: false, motivo: 'ja-vinculada-conflito' };
+  }
+  // Título exige duas evidências; reconhecimento pessoal conta uma.
+  if (modelos.Historico?.find) {
+    const qh = modelos.Historico.find({ guildId, pessoaId });
+    const feitos = qh.lean ? await qh.lean() : await qh;
+    if ((feitos || []).some((f) => f.colocacao && f.colocacao <= 3)
+      && new Set(fundamentos.filter((f) => FUNDAMENTOS.includes(f))).size < 2) {
+      return { ok: false, motivo: 'evidencias-insuficientes-podio' };
+    }
+  }
+  if (!fundamentos.length) return { ok: false, motivo: 'sem-fundamento' };
+  return fundirNaHistorica({ guildId, discordId, pessoaId, fundamentos, atorId }, modelos);
+}
+
 module.exports = {
   gerarPessoaId, garantirPessoaDiscord, pessoaDoDiscord, ehPrincipalAtiva,
   vincularConta, trocarContaDiscord, criarPessoaHistorica, migrarIdentidades,
   mapaPessoasDiscord, idsDiscordDaPessoa, idsEquivalentesDiscord,
-  gerarCodigoTroca, usarCodigoTroca, criarSolicitacao, decidirSolicitacao, desvincularDisputa, normalizarNick
+  gerarCodigoTroca, usarCodigoTroca, criarSolicitacao, decidirSolicitacao, desvincularDisputa, normalizarNick, FUNDAMENTOS, buscarHistoricas, resumoHistorica, vincularManualDirecao, fundirNaHistorica
 };

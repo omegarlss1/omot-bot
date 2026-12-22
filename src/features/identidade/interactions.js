@@ -22,7 +22,7 @@ function buildConta() {
     ])],
     components: [new ActionRowBuilder().addComponents(
       btn('identidade_btn_troca', 'Troquei de conta', '🔁'),
-      btn('identidade_btn_reivindicar', 'Fiz história antes', '🏛️', ButtonStyle.Secondary)
+      btn('identidade_btn_reivindicar', 'Tenho histórico na Ômega', '🏛️', ButtonStyle.Secondary)
     )]
   };
 }
@@ -116,6 +116,7 @@ async function onModalReivindicar(interaction) {
   });
 }
 function register(registry) {
+  require('./direcao').register(registry);
   registry.button('hub_btn_conta', onConta);
   registry.button('identidade_btn_troca', onTroca);
   registry.button('identidade_btn_gerar_codigo', onGerarCodigo);
