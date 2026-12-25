@@ -27,11 +27,48 @@ async function deferArte(interaction) {
   return deferirPainelMutavel(interaction);
 }
 
+// Timeout em TODA etapa do clique (bug 25/12/2026 18h22: botão
+// carregando infinito na conta Alxs, ultimoErroInteracao null —
+// travamento sem exceção em etapa sem timeout não deixava rastro).
+// Cada etapa estourada vira erro registrado + tela honesta.
 function comTimeout(promise, ms, rotulo) {
+  let timer;
   return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${rotulo} demorou demais`)), ms))
-  ]);
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const e = new Error(`${rotulo} demorou mais de ${ms}ms`);
+        e.code = 'ETAPA_TIMEOUT';
+        reject(e);
+      }, ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
+let T_BANCO = 6000;
+let T_RENDER = 12000;
+let T_RESPOSTA = 10000;
+let T_ABRIR = 15000;
+// Só para teste provar travamento sem esperar os tempos reais.
+function _definirTimeoutsParaTeste(t = {}) {
+  if (t.banco) T_BANCO = t.banco;
+  if (t.render) T_RENDER = t.render;
+  if (t.resposta) T_RESPOSTA = t.resposta;
+  if (t.abrir) T_ABRIR = t.abrir;
+}
+
+async function perfilComTimeout(interaction) {
+  try {
+    return await comTimeout(
+      PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean(),
+      T_BANCO, 'Banco do perfil');
+  } catch (_) { return null; }
+}
+
+async function salvarComTimeout(rascunho) {
+  if (typeof rascunho?.save === 'function') {
+    await comTimeout(rascunho.save(), T_BANCO, 'Salvar rascunho da arte');
+  }
 }
 
 // Tela honesta de erro na própria mutável, com botão de tentar de novo:
@@ -39,23 +76,23 @@ function comTimeout(promise, ms, rotulo) {
 async function telaErroArte(interaction, err) {
   registrarErroInteracao(interaction, err, 'arte');
   console.error('Erro na arte de membro:', err?.message);
-  return responderEfemero(interaction, {
+  return comTimeout(responderEfemero(interaction, {
     content: '🎨 Ops, travei ao abrir sua arte agora. Seu rascunho está salvo do ponto onde parou — toca em **Tentar de novo**.',
     embeds: [],
     components: [new ActionRowBuilder().addComponents(
       botao('hub_btn_arte', 'Tentar de novo', ButtonStyle.Primary)
     )]
-  }).catch(() => null);
+  }), T_RESPOSTA, 'Tela de erro da arte').catch(() => null);
 }
 
 async function obterOuCriar(guildId, userId) {
-  let r = await comTimeout(ArteMembro.findOne({ guildId, userId }), 8000, 'Banco da arte');
+  let r = await comTimeout(ArteMembro.findOne({ guildId, userId }), T_BANCO, 'Banco da arte');
   if (!r) {
     try {
-      r = await comTimeout(ArteMembro.create({ guildId, userId, estado: 'aguardando-dados' }), 8000, 'Banco da arte');
+      r = await comTimeout(ArteMembro.create({ guildId, userId, estado: 'aguardando-dados' }), T_BANCO, 'Banco da arte');
     } catch (err) {
       // Clique duplo / corrida no índice único: relê o que o outro criou.
-      if (err?.code === 11000) r = await ArteMembro.findOne({ guildId, userId });
+      if (err?.code === 11000) r = await comTimeout(ArteMembro.findOne({ guildId, userId }), T_BANCO, 'Banco da arte');
       else throw err;
     }
   }
@@ -67,7 +104,7 @@ function botao(id, label, style = ButtonStyle.Secondary) {
 }
 
 async function payloadArte(interaction, rascunho) {
-  const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean().catch(() => null);
+  const perfil = await perfilComTimeout(interaction);
   const r = rascunho.respostas || {};
   const linhas = [
     '🎨 **Minha arte de membro** — só você vê esta tela.',
@@ -89,8 +126,10 @@ async function payloadArte(interaction, rascunho) {
     return { content: linhas.join('\n'), embeds: [], components: rows };
   }
   if (rascunho.estado === 'aprovada-na-fila') {
-    const aprovadas = await ArteMembro.find({ guildId: interaction.guildId, estado: 'aprovada-na-fila' })
-      .sort({ 'fila.entrouEm': 1 }).lean().catch(() => []);
+    const aprovadas = await comTimeout(
+      ArteMembro.find({ guildId: interaction.guildId, estado: 'aprovada-na-fila' })
+        .sort({ 'fila.entrouEm': 1 }).lean(),
+      T_BANCO, 'Banco da fila da arte').catch(() => []);
     const pos = svc.posicaoNaFila(rascunho, aprovadas);
     linhas.push(`✅ Prévia v${rascunho.previa?.aprovadaVersao ?? '-'} aprovada${pos ? ` — você é o nº ${pos} da fila` : ''}. A publicação é espaçada, sem despejar todo mundo no mesmo dia.`);
     linhas.push('Quer mudar algo? Editar gera prévia nova e pede aprovação de novo — nunca publica versão diferente da aprovada.');
@@ -141,7 +180,7 @@ async function payloadArte(interaction, rascunho) {
     ));
   } else {
     svc.gerarPrevia(rascunho, perfil);
-    if (typeof rascunho.save === 'function') await rascunho.save().catch(() => {});
+    await salvarComTimeout(rascunho).catch(() => {});
     linhas.push(`🖼️ **Prévia v${rascunho.previa.versao}** — confira antes de aprovar:`);
     linhas.push(`• Nick: **${perfil?.nick_principal || '(complete seu Perfil)'}**`);
     linhas.push(`• Local: ${[perfil?.estado, perfil?.pais].filter(Boolean).join(' • ') || '-'}`);
@@ -168,11 +207,14 @@ async function fotoBufferDe(interaction, r) {
   try {
     let url = null;
     if (r.fotoEscolha === 'foto') url = r.fotoUrl;
-    else if (r.fotoEscolha === 'avatar') url = interaction.user.displayAvatarURL({ extension: 'png', size: 512 });
+    else if (r.fotoEscolha === 'avatar') url = interaction.user.displayAvatarURL({ extension: 'png', size: 256 });
     if (!url) return null;
     const resp = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) return null;
-    return Buffer.from(await resp.arrayBuffer());
+    const tamanho = Number(resp.headers?.get?.('content-length') || 0);
+    if (tamanho > 5 * 1024 * 1024) return null;
+    const buf = Buffer.from(await comTimeout(resp.arrayBuffer(), 5000, 'Baixar foto da arte'));
+    return buf.length > 5 * 1024 * 1024 ? null : buf;
   } catch (_) { return null; }
 }
 
@@ -210,14 +252,14 @@ async function payloadGaleria(interaction, rascunho, perfil, linhasBase) {
     const img = await comTimeout(render.montarArte({
       arteId: atual.id, perfil: perfil || {}, respostas: r,
       fotoBuffer: await fotoBufferDe(interaction, r)
-    }), 20000, 'Prévia da arte');
+    }), T_RENDER, 'Prévia da arte');
     files = [new AttachmentBuilder(img, { name: 'previa-arte.jpg' })];
   } catch (_) { /* prévia textual segue */ }
   return { content: linhas.join('\n'), embeds: [], components: rows, files };
 }
 
 async function payloadAjusteFoto(interaction, rascunho) {
-  const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean().catch(() => null);
+  const perfil = await perfilComTimeout(interaction);
   const r = rascunho.respostas || {};
   const ajuste = render.normalizarAjuste(r.fotoAjuste);
   const linhas = [
@@ -240,7 +282,7 @@ async function payloadAjusteFoto(interaction, rascunho) {
     const img = await comTimeout(render.montarArte({
       arteId: r.arteEscolhida || vendo.get(interaction.user.id) || 'arte-01',
       perfil: perfil || {}, respostas: r, fotoBuffer: await fotoBufferDe(interaction, r)
-    }), 20000, 'Prévia da arte');
+    }), T_RENDER, 'Prévia da arte');
     files = [new AttachmentBuilder(img, { name: 'ajuste-foto.jpg' })];
   } catch (_) {}
   return { content: linhas.join('\n'), embeds: [], components: rows, files };
@@ -252,15 +294,17 @@ async function mostrar(interaction, rascunho) {
   // "interação falhou" sem explicação para o membro.
   if (payload.content && payload.content.length > 1900) payload.content = payload.content.slice(0, 1900);
   if (payload.components) payload.components = payload.components.slice(0, 5);
-  if (payload.files) payload.files = payload.files.filter((f) => !f.attachment?.length || f.attachment.length < 8 * 1024 * 1024);
-  return responderEfemero(interaction, payload);
+  if (payload.files) payload.files = payload.files.filter((f) => !f.attachment?.length || f.attachment.length < 4 * 1024 * 1024);
+  return comTimeout(responderEfemero(interaction, payload), T_RESPOSTA, 'Responder tela da arte');
 }
 
 async function onAbrirArte(interaction) {
   await deferArte(interaction);
   try {
-    const r = await obterOuCriar(interaction.guildId, interaction.user.id);
-    return await mostrar(interaction, r);
+    return await comTimeout((async () => {
+      const r = await obterOuCriar(interaction.guildId, interaction.user.id);
+      return mostrar(interaction, r);
+    })(), T_ABRIR, 'Abrir arte');
   } catch (err) {
     return telaErroArte(interaction, err);
   }
@@ -270,8 +314,8 @@ async function comRascunho(interaction, fn) {
   await deferArte(interaction);
   try {
     const r = await obterOuCriar(interaction.guildId, interaction.user.id);
-    await fn(r);
-    if (typeof r.save === 'function') await r.save();
+    await comTimeout(fn(r), T_BANCO, 'Aplicar resposta da arte');
+    await salvarComTimeout(r);
     return await mostrar(interaction, r);
   } catch (err) {
     return telaErroArte(interaction, err);
@@ -301,11 +345,11 @@ function register(registry) {
   registry.button('arte_pausar', (i) => comRascunho(i, (r) => svc.pausar(r)));
   registry.button('arte_cancelar', async (i) => {
     await deferArte(i);
-    await ArteMembro.deleteMany({ guildId: i.guildId, userId: i.user.id });
-    return responderEfemero(i, { content: '🗑️ Rascunho apagado. Se mudar de ideia, é só começar de novo pelo hub — sem cobrança.', embeds: [], components: [] });
+    await comTimeout(ArteMembro.deleteMany({ guildId: i.guildId, userId: i.user.id }), T_BANCO, 'Apagar rascunho da arte').catch((e) => telaErroArte(i, e));
+    return comTimeout(responderEfemero(i, { content: '🗑️ Rascunho apagado. Se mudar de ideia, é só começar de novo pelo hub — sem cobrança.', embeds: [], components: [] }), T_RESPOSTA, 'Responder tela da arte').catch(() => null);
   });
   registry.button('arte_idade_sim', (i) => comRascunho(i, async (r) => {
-    const perfil = await PerfilMembro.findOne({ guildId: i.guildId, userId: i.user.id }).lean().catch(() => null);
+    const perfil = await perfilComTimeout(i);
     svc.aplicarResposta(r, { exibirIdade: true, idadeNaArte: idadeDoPerfil(perfil) || null });
   }));
   registry.button('arte_idade_nao', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { exibirIdade: false, idadeNaArte: null })));
@@ -316,14 +360,14 @@ function register(registry) {
     await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
     svc.aplicarResposta(r, { fotoEscolha: 'foto', fotoConsentimentoEm: new Date(), fotoAguardandoAte: new Date(Date.now() + 30 * 60 * 1000) });
-    await r.save();
-    const dm = await i.user.send('🎨 Manda aqui sua foto para a arte de membro (vale por 30 minutos). Ela só entra na arte com seu consentimento, revogável quando quiser — depois você ajusta o enquadramento com prévia.').catch(() => null);
-    return responderEfemero(i, { content: dm ? '📩 Te chamei no privado: manda a foto por lá e volta aqui.' : 'Não consegui te chamar no privado — libera DM de membros do servidor e toca de novo.', embeds: [], components: [] });
+    await salvarComTimeout(r);
+    const dm = await comTimeout(i.user.send('🎨 Manda aqui sua foto para a arte de membro (vale por 30 minutos). Ela só entra na arte com seu consentimento, revogável quando quiser — depois você ajusta o enquadramento com prévia.'), T_RESPOSTA, 'DM da foto da arte').catch(() => null);
+    return comTimeout(responderEfemero(i, { content: dm ? '📩 Te chamei no privado: manda a foto por lá e volta aqui.' : 'Não consegui te chamar no privado — libera DM de membros do servidor e toca de novo.', embeds: [], components: [] }), T_RESPOSTA, 'Responder tela da arte').catch(() => null);
   });
   registry.button('arte_foto_ajustar', async (i) => {
     await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
-    return responderEfemero(i, await payloadAjusteFoto(i, r));
+    return comTimeout(responderEfemero(i, await payloadAjusteFoto(i, r)), T_RESPOSTA, 'Responder tela da arte');
   });
   for (const [id, delta] of [['arte_ajuste_zoom_mais', { zoom: 0.25 }], ['arte_ajuste_zoom_menos', { zoom: -0.25 }],
     ['arte_ajuste_cima', { y: -0.2 }], ['arte_ajuste_baixo', { y: 0.2 }],
@@ -336,16 +380,16 @@ function register(registry) {
         zoom: atual.zoom + (delta.zoom || 0), x: atual.x + (delta.x || 0), y: atual.y + (delta.y || 0)
       });
       svc.aplicarResposta(r, { fotoAjuste: novo });
-      await r.save();
-      return responderEfemero(i, await payloadAjusteFoto(i, r));
+      await salvarComTimeout(r);
+      return comTimeout(responderEfemero(i, await payloadAjusteFoto(i, r)), T_RESPOSTA, 'Responder tela da arte');
     });
   }
   registry.button('arte_ajuste_centro', async (i) => {
     await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
     svc.aplicarResposta(r, { fotoAjuste: { zoom: 1, x: 0, y: 0 } });
-    await r.save();
-    return responderEfemero(i, await payloadAjusteFoto(i, r));
+    await salvarComTimeout(r);
+    return comTimeout(responderEfemero(i, await payloadAjusteFoto(i, r)), T_RESPOSTA, 'Responder tela da arte');
   });
   registry.button('arte_ajuste_pronto', (i) => comRascunho(i, () => {}));
   registry.button('arte_galeria_anterior', async (i) => {
@@ -385,7 +429,7 @@ function register(registry) {
   }));
   registry.button('arte_correcao', (i) => comRascunho(i, (r) => svc.pedirCorrecao(r, 'correção pedida pelo membro')));
   registry.button('arte_aprovar', (i) => comRascunho(i, async (r) => {
-    const perfil = await PerfilMembro.findOne({ guildId: i.guildId, userId: i.user.id }).lean().catch(() => null);
+    const perfil = await perfilComTimeout(i);
     svc.aprovarPrevia(r, perfil);
   }));
   registry.modal('arte_modal_musica', (i) => comRascunho(i, (r) => {
@@ -407,13 +451,13 @@ async function verificarLembretesArte(client, modelo = ArteMembro, agora = new D
     if (!svc.lembreteDevido(r, agora)) continue;
     const user = await client.users.fetch(r.userId).catch(() => null);
     if (!user) continue;
-    const ok = await user.send({
+    const ok = await comTimeout(user.send({
       content: '🎨 Oi! Sua arte de membro da Ômega está em stand-by, salva do ponto onde você parou. Sem pressa e sem cobrança — seu nível e benefícios valem com ou sem arte. Quando quiser, toca em **Continuar minha arte** no hub do Ômot.',
       components: [new ActionRowBuilder().addComponents(botao('hub_btn_arte', 'Continuar minha arte', ButtonStyle.Primary))]
-    }).then(() => true).catch(() => false);
+    }), T_RESPOSTA, 'DM de lembrete da arte').then(() => true).catch(() => false);
     if (ok) {
       r.lembretes = { enviados: (r.lembretes?.enviados || 0) + 1, ultimoEm: agora };
-      await r.save().catch(() => {});
+      await salvarComTimeout(r).catch(() => {});
       enviados += 1;
     }
   }
@@ -434,12 +478,12 @@ async function aoMensagemArte(message) {
   if (message.author.bot || message.guild) return false;
   const anexo = message.attachments?.find((a) => (a.contentType || '').startsWith('image/'));
   if (!anexo) return false;
-  const r = await ArteMembro.findOne({ userId: message.author.id }).catch(() => null);
+  const r = await comTimeout(ArteMembro.findOne({ userId: message.author.id }), T_BANCO, 'Banco da arte').catch(() => null);
   if (!r || !r.respostas?.fotoAguardandoAte || new Date(r.respostas.fotoAguardandoAte) < new Date()) return false;
   svc.aplicarResposta(r, { fotoUrl: anexo.url, fotoAguardandoAte: null });
-  await r.save();
-  await message.reply('✅ Foto recebida! Volta no hub do Ômot, em **Continuar minha arte**, para ajustar o enquadramento e escolher sua arte.').catch(() => {});
+  await salvarComTimeout(r).catch(() => {});
+  await comTimeout(message.reply('✅ Foto recebida! Volta no hub do Ômot, em **Continuar minha arte**, para ajustar o enquadramento e escolher sua arte.'), T_RESPOSTA, 'Responder foto da arte').catch(() => {});
   return true;
 }
 
-module.exports = { register, onAbrirArte, payloadArte, payloadGaleria, payloadAjusteFoto, aoMensagemArte, verificarLembretesArte, agendarLembretesArte };
+module.exports = { register, onAbrirArte, _definirTimeoutsParaTeste, payloadArte, payloadGaleria, payloadAjusteFoto, aoMensagemArte, verificarLembretesArte, agendarLembretesArte };

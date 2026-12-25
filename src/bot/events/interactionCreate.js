@@ -5,8 +5,15 @@ async function responderErro(interaction) {
   // Erro sempre efêmero e nunca editando painel público nem postando no
   // canal: responderEfemero decide reply/update/editReply/followUp seguro.
   try {
-    await responderEfemero(interaction, { content: mensagens.erroGenerico, embeds: [], components: [] });
-  } catch (_) { /* sem canal público como fallback */ }
+    // Resposta de erro também com teto: pendurada, vira carregamento
+    // infinito sem rastro (bug 25/12/2026 18h22).
+    await Promise.race([
+      responderEfemero(interaction, { content: mensagens.erroGenerico, embeds: [], components: [] }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('responderErro demorou mais de 10000ms')), 10000))
+    ]);
+  } catch (err) {
+    registrarErroInteracao(interaction, err, 'responder-erro');
+  }
 }
 
 module.exports = {

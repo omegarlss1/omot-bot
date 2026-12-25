@@ -83,15 +83,33 @@ function ultimoErroInteracao() { return ultimoErro; }
 // Discord), efêmero a partir do painel público, update dentro da mutável.
 // Falha do defer é registrada (não engolida em silêncio) e relançada para
 // o chamador decidir — defer que falhou com token vivo ainda permite reply.
-async function deferirPainelMutavel(interaction) {
+async function deferirPainelMutavel(interaction, timeoutMs = 2500) {
   if (interaction.deferred || interaction.replied) return true;
+  // Defer pendurado = botão carregando infinito sem erro nenhum (bug
+  // 25/12/2026 18h22, conta Alxs; ultimoErroInteracao seguia null).
+  // Timeout registra a etapa e libera o fluxo: se o defer pousar
+  // depois, editReply funciona; se não pousou, responderEfemero usa
+  // reply — nunca fica esperando para sempre.
+  let timer;
   try {
-    if (mensagemEhEfemera(interaction.message)) await interaction.deferUpdate();
-    else await interaction.deferReply({ flags: FLAGS_EFEMERO });
+    await Promise.race([
+      mensagemEhEfemera(interaction.message)
+        ? interaction.deferUpdate()
+        : interaction.deferReply({ flags: FLAGS_EFEMERO }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error(`defer demorou mais de ${timeoutMs}ms`);
+          e.code = 'DEFER_TIMEOUT';
+          reject(e);
+        }, timeoutMs);
+      })
+    ]);
     return true;
   } catch (err) {
-    registrarErroInteracao(interaction, err, 'defer');
+    registrarErroInteracao(interaction, err, err?.code === 'DEFER_TIMEOUT' ? 'defer-timeout' : 'defer');
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

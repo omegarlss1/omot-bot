@@ -108,3 +108,50 @@ test('defer falhando fica registrado no diagnóstico, não engolido calado', asy
   assert.equal(ultimoErroInteracao().etapa, 'defer');
   assert.equal(ultimoErroInteracao().code, 10062);
 });
+
+test('defer pendurado: timeout registra etapa e libera o fluxo (bug 18h22)', async () => {
+  const { deferirPainelMutavel, ultimoErroInteracao } = require('../src/features/hub/efemero');
+  const i = {
+    customId: 'hub_btn_arte', deferred: false, replied: false,
+    message: { flags: { bitfield: 0 } },
+    deferReply: () => new Promise(() => {}) // nunca resolve
+  };
+  assert.equal(await deferirPainelMutavel(i, 50), false);
+  assert.equal(ultimoErroInteracao().etapa, 'defer-timeout');
+  assert.equal(ultimoErroInteracao().code, 'DEFER_TIMEOUT');
+});
+
+test('banco pendurado no clique: tela honesta + diagnóstico, sem infinito', async () => {
+  const { _definirTimeoutsParaTeste } = require('../src/features/arte/interactions');
+  _definirTimeoutsParaTeste({ banco: 50, abrir: 500, resposta: 200 });
+  const ordem = [];
+  ArteMembro.findOne = () => new Promise(() => {}); // Mongo pendurado
+  const i = interacaoHub(ordem);
+  let payload;
+  i.editReply = async (p) => { ordem.push('editReply'); payload = p; };
+  await onAbrirArte(i);
+  assert.equal(ordem[0], 'defer');
+  assert.match(payload.content, /Tentar de novo/);
+  const { ultimoErroInteracao } = require('../src/features/hub/efemero');
+  assert.match(ultimoErroInteracao().message, /demorou mais de/);
+  _definirTimeoutsParaTeste({ banco: 6000, abrir: 15000, resposta: 10000 });
+});
+
+test('perfil pendurado não trava a abertura (dados do membro com perfil)', async () => {
+  const { _definirTimeoutsParaTeste } = require('../src/features/arte/interactions');
+  _definirTimeoutsParaTeste({ banco: 50, abrir: 2000, resposta: 500 });
+  const ordem = [];
+  mockBanco({
+    rascunho: {
+      guildId: 'g1', userId: 'u1', estado: 'aguardando-dados',
+      respostas: { exibirIdade: null }, previa: {}, save: async () => {}
+    }
+  });
+  PerfilMembro.findOne = () => ({ lean: () => new Promise(() => {}) });
+  const i = interacaoHub(ordem);
+  let payload;
+  i.editReply = async (p) => { ordem.push('editReply'); payload = p; };
+  await onAbrirArte(i);
+  assert.match(payload.content, /Minha arte de membro/);
+  _definirTimeoutsParaTeste({ banco: 6000, abrir: 15000, resposta: 10000 });
+});
