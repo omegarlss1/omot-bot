@@ -81,3 +81,30 @@ test('roteador despacha hub_btn_arte e botão da tela efêmera usa deferUpdate',
   assert.equal(ordem[0], 'deferUpdate');
   assert.equal(ordem.at(-1), 'editReply');
 });
+
+test('banco falhando depois do defer: tela honesta com tentar de novo, sem lançar', async () => {
+  const ordem = [];
+  ArteMembro.findOne = async () => { throw new Error('mongo fora'); };
+  const i = interacaoHub(ordem);
+  let payload;
+  i.editReply = async (p) => { ordem.push('editReply'); payload = p; };
+  await onAbrirArte(i); // não lança
+  assert.equal(ordem[0], 'defer');
+  assert.match(payload.content, /Tentar de novo/);
+  const { ultimoErroInteracao } = require('../src/features/hub/efemero');
+  assert.equal(ultimoErroInteracao().customId, 'hub_btn_arte');
+  assert.match(ultimoErroInteracao().message, /mongo fora/);
+  assert.equal(ultimoErroInteracao().userId, undefined);
+});
+
+test('defer falhando fica registrado no diagnóstico, não engolido calado', async () => {
+  const { deferirPainelMutavel, ultimoErroInteracao } = require('../src/features/hub/efemero');
+  const i = {
+    customId: 'hub_btn_arte', deferred: false, replied: false,
+    message: { flags: { bitfield: 0 } },
+    deferReply: async () => { const e = new Error('Unknown interaction'); e.code = 10062; throw e; }
+  };
+  assert.equal(await deferirPainelMutavel(i), false);
+  assert.equal(ultimoErroInteracao().etapa, 'defer');
+  assert.equal(ultimoErroInteracao().code, 10062);
+});

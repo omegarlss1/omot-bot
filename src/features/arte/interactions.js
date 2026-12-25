@@ -12,7 +12,7 @@ const render = require('./render');
 const vendo = new Map();
 const ArteMembro = require('../../db/models/arteMembro');
 const PerfilMembro = require('../../db/models/perfilMembro');
-const { responderEfemero, mensagemEhEfemera } = require('../hub/efemero');
+const { responderEfemero, deferirPainelMutavel, registrarErroInteracao } = require('../hub/efemero');
 const { idadeDoPerfil } = require('../lgpd/service');
 const svc = require('./service');
 
@@ -22,14 +22,43 @@ const svc = require('./service');
 // interação falhou" (bug de 25/12/2026). Mesmo padrão do Álbum.
 // Modal (arte_musica_abrir) é a exceção: showModal não aceita defer.
 async function deferArte(interaction) {
-  if (interaction.deferred || interaction.replied) return;
-  if (mensagemEhEfemera(interaction.message)) await interaction.deferUpdate().catch(() => null);
-  else await interaction.deferReply({ flags: 64 }).catch(() => null);
+  // Painel estático + mutável efêmera abaixo (padrão de Alex, 25/12/2026).
+  // Falha do defer fica registrada p/ diagnóstico, nunca engolida calada.
+  return deferirPainelMutavel(interaction);
+}
+
+function comTimeout(promise, ms, rotulo) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${rotulo} demorou demais`)), ms))
+  ]);
+}
+
+// Tela honesta de erro na própria mutável, com botão de tentar de novo:
+// interação nunca morre sem resposta depois do defer.
+async function telaErroArte(interaction, err) {
+  registrarErroInteracao(interaction, err, 'arte');
+  console.error('Erro na arte de membro:', err?.message);
+  return responderEfemero(interaction, {
+    content: '🎨 Ops, travei ao abrir sua arte agora. Seu rascunho está salvo do ponto onde parou — toca em **Tentar de novo**.',
+    embeds: [],
+    components: [new ActionRowBuilder().addComponents(
+      botao('hub_btn_arte', 'Tentar de novo', ButtonStyle.Primary)
+    )]
+  }).catch(() => null);
 }
 
 async function obterOuCriar(guildId, userId) {
-  let r = await ArteMembro.findOne({ guildId, userId });
-  if (!r) r = await ArteMembro.create({ guildId, userId, estado: 'aguardando-dados' });
+  let r = await comTimeout(ArteMembro.findOne({ guildId, userId }), 8000, 'Banco da arte');
+  if (!r) {
+    try {
+      r = await comTimeout(ArteMembro.create({ guildId, userId, estado: 'aguardando-dados' }), 8000, 'Banco da arte');
+    } catch (err) {
+      // Clique duplo / corrida no índice único: relê o que o outro criou.
+      if (err?.code === 11000) r = await ArteMembro.findOne({ guildId, userId });
+      else throw err;
+    }
+  }
   return r;
 }
 
@@ -178,10 +207,10 @@ async function payloadGaleria(interaction, rascunho, perfil, linhasBase) {
   ];
   let files = [];
   try {
-    const img = await render.montarArte({
+    const img = await comTimeout(render.montarArte({
       arteId: atual.id, perfil: perfil || {}, respostas: r,
       fotoBuffer: await fotoBufferDe(interaction, r)
-    });
+    }), 20000, 'Prévia da arte');
     files = [new AttachmentBuilder(img, { name: 'previa-arte.jpg' })];
   } catch (_) { /* prévia textual segue */ }
   return { content: linhas.join('\n'), embeds: [], components: rows, files };
@@ -208,31 +237,45 @@ async function payloadAjusteFoto(interaction, rascunho) {
   ];
   let files = [];
   try {
-    const img = await render.montarArte({
+    const img = await comTimeout(render.montarArte({
       arteId: r.arteEscolhida || vendo.get(interaction.user.id) || 'arte-01',
       perfil: perfil || {}, respostas: r, fotoBuffer: await fotoBufferDe(interaction, r)
-    });
+    }), 20000, 'Prévia da arte');
     files = [new AttachmentBuilder(img, { name: 'ajuste-foto.jpg' })];
   } catch (_) {}
   return { content: linhas.join('\n'), embeds: [], components: rows, files };
 }
 
 async function mostrar(interaction, rascunho) {
-  return responderEfemero(interaction, await payloadArte(interaction, rascunho));
+  const payload = await payloadArte(interaction, rascunho);
+  // Limites do Discord validados antes de enviar: payload inválido vira
+  // "interação falhou" sem explicação para o membro.
+  if (payload.content && payload.content.length > 1900) payload.content = payload.content.slice(0, 1900);
+  if (payload.components) payload.components = payload.components.slice(0, 5);
+  if (payload.files) payload.files = payload.files.filter((f) => !f.attachment?.length || f.attachment.length < 8 * 1024 * 1024);
+  return responderEfemero(interaction, payload);
 }
 
 async function onAbrirArte(interaction) {
   await deferArte(interaction);
-  const r = await obterOuCriar(interaction.guildId, interaction.user.id);
-  return mostrar(interaction, r);
+  try {
+    const r = await obterOuCriar(interaction.guildId, interaction.user.id);
+    return await mostrar(interaction, r);
+  } catch (err) {
+    return telaErroArte(interaction, err);
+  }
 }
 
 async function comRascunho(interaction, fn) {
   await deferArte(interaction);
-  const r = await obterOuCriar(interaction.guildId, interaction.user.id);
-  await fn(r);
-  if (typeof r.save === 'function') await r.save();
-  return mostrar(interaction, r);
+  try {
+    const r = await obterOuCriar(interaction.guildId, interaction.user.id);
+    await fn(r);
+    if (typeof r.save === 'function') await r.save();
+    return await mostrar(interaction, r);
+  } catch (err) {
+    return telaErroArte(interaction, err);
+  }
 }
 
 function modalMusica() {

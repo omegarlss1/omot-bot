@@ -4,6 +4,7 @@ const { isDbReady } = require('../db/connect');
 const { ultimoBackup } = require('../features/backup/backup');
 const { ultimaEstruturaResolvida } = require('../features/jornada/estrutura');
 const { statusDenuncias } = require('../features/denuncias/canalDirecao');
+const { ultimoErroInteracao } = require('../features/hub/efemero');
 const { REST, Routes } = require('discord.js');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +30,10 @@ function startHttpServer(getBotStatus, getClient) {
       // servidor, não segredos) — prova de que a estrutura ligou.
       jornadaEstrutura: ultimaEstruturaResolvida(),
       // Só booleanos/motivo: nunca segredo nem ID do canal da direção.
-      denuncias: statusDenuncias()
+      denuncias: statusDenuncias(),
+      // Diagnóstico do último erro de interação (sem userId/guildId):
+      // causa real de um "interação falhou" sem abrir log do Render.
+      ultimoErroInteracao: ultimoErroInteracao()
     });
   });
 

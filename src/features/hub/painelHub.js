@@ -1,6 +1,7 @@
 const { ActionRowBuilder, EmbedBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const Campeonato = require('../../db/models/campeonato');
 const PainelVivo = require('../../db/models/painelVivo');
+const { deferirPainelMutavel, mostrarPainelMutavel } = require('./efemero');
 
 const COR_OMEGA = 0xC9A227; // dourado ÔMEGA
 
@@ -100,8 +101,10 @@ async function listarCampeonatosAbertos(guildId) {
 }
 
 async function onHubCampeonatos(interaction) {
-  const content = await listarCampeonatosAbertos(interaction.guildId);
-  return interaction.reply({ content, flags: 64 });
+  // Painel estático + mutável efêmera abaixo, editada no lugar.
+  await deferirPainelMutavel(interaction);
+  const content = await listarCampeonatosAbertos(interaction.guildId).catch(() => '🏆 Não consegui listar agora — tenta de novo em instantes.');
+  return mostrarPainelMutavel(interaction, { content, embeds: [], components: [] });
 }
 
 async function onHubCall(interaction) {
@@ -110,14 +113,16 @@ async function onHubCall(interaction) {
   const lista = canais.length
     ? canais.map((id) => `• <#${id}> (${gatilhos.tipo(id) === 'diversos' ? 'Jogos Diversos' : 'RL SideSwipe'})`).join('\n')
     : '• os canais de voz marcados como gatilho na categoria de calls';
-  return interaction.reply({
+  await deferirPainelMutavel(interaction);
+  return mostrarPainelMutavel(interaction, {
     content: `🔊 **Call temporária**\nEntra num canal-gatilho que o Ômot cria sua sala na hora e te move pra ela:\n${lista}\n\nA sala some sozinha quando esvazia.`,
-    flags: 64
+    embeds: [], components: []
   });
 }
 
 async function onHubAjuda(interaction) {
-  return interaction.reply({
+  await deferirPainelMutavel(interaction);
+  return mostrarPainelMutavel(interaction, {
     content: [
       '🆘 **Ajuda rápida**',
       '• **Perfil:** botão Meu Perfil aqui no hub.',
@@ -125,7 +130,7 @@ async function onHubAjuda(interaction) {
       '• **Campeonato:** botão Campeonatos mostra os abertos; dentro do campeonato, o botão 🆘 do card chama a organização.',
       '• **Outra coisa:** chama um admin no canal de ajuda do servidor — sem vergonha, a gente resolve junto.'
     ].join('\n'),
-    flags: 64
+    embeds: [], components: []
   });
 }
 

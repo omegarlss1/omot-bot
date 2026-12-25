@@ -1,5 +1,5 @@
 const mensagens = require('../../features/calls/messages');
-const { responderEfemero } = require('../../features/hub/efemero');
+const { responderEfemero, registrarErroInteracao } = require('../../features/hub/efemero');
 
 async function responderErro(interaction) {
   // Erro sempre efêmero e nunca editando painel público nem postando no
@@ -47,6 +47,7 @@ module.exports = {
         });
       }
     } catch (err) {
+      registrarErroInteracao(interaction, err, 'handler');
       const nome = interaction.commandName || interaction.customId || 'interação';
       console.error(`Erro ao processar ${nome}:`, {
         message: err?.message,
