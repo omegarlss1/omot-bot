@@ -1,0 +1,83 @@
+// Clique "Continuar minha arte" ponta a ponta (bug 25/12/2026: "sua
+// interação falhou"). Handler defere antes de banco/render para nunca
+// estourar a janela de ~3s do Discord, com e sem rascunho.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ArteMembro = require('../src/db/models/arteMembro');
+const PerfilMembro = require('../src/db/models/perfilMembro');
+const { onAbrirArte, register } = require('../src/features/arte/interactions');
+const { InteractionRegistry } = require('../src/interactions/registry');
+
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function interacaoHub(ordem) {
+  return {
+    guildId: 'g1', customId: 'hub_btn_arte',
+    user: { id: 'u1', displayAvatarURL: () => 'https://cdn.exemplo/avatar.png' },
+    message: { flags: { bitfield: 0 } }, // hub público
+    deferred: false, replied: false, ephemeral: null,
+    isButton: () => true,
+    deferReply: async function (opts) { ordem.push('defer'); this.deferred = true; this.ephemeral = opts?.flags === 64; },
+    deferUpdate: async function () { ordem.push('deferUpdate'); this.deferred = true; },
+    editReply: async (p) => { ordem.push('editReply'); return p; },
+    reply: async (p) => { ordem.push('reply'); return p; }
+  };
+}
+
+function mockBanco({ rascunho, atrasoMs = 50 }) {
+  let atual = rascunho;
+  ArteMembro.findOne = async () => { await espera(atrasoMs); return atual; };
+  ArteMembro.create = async (d) => {
+    await espera(atrasoMs);
+    atual = { ...d, respostas: { exibirIdade: null }, previa: {}, save: async () => {} };
+    return atual;
+  };
+  PerfilMembro.findOne = () => ({ lean: async () => ({ nick_principal: 'ALXSO', idade: 25, estado: 'SP', pais: 'Brasil' }) });
+  return () => atual;
+}
+
+test('clique sem rascunho: defere antes do banco lento e abre a tela de dados', async () => {
+  const ordem = [];
+  const get = mockBanco({ rascunho: null });
+  const i = interacaoHub(ordem);
+  await onAbrirArte(i);
+  assert.equal(ordem[0], 'defer');
+  assert.equal(ordem.at(-1), 'editReply');
+  assert.equal(get().estado, 'aguardando-dados');
+});
+
+test('clique com rascunho na galeria: defere antes do render e entrega prévia', async () => {
+  const ordem = [];
+  mockBanco({
+    rascunho: {
+      guildId: 'g1', userId: 'u1', estado: 'aguardando-arte',
+      respostas: { exibirIdade: false, fotoEscolha: 'sem-foto' }, previa: {}, save: async () => {}
+    }
+  });
+  const i = interacaoHub(ordem);
+  let payload;
+  i.editReply = async (p) => { ordem.push('editReply'); payload = p; };
+  await onAbrirArte(i);
+  assert.equal(ordem[0], 'defer');
+  assert.match(payload.content, /Galeria de artes/);
+  assert.equal(payload.files.length, 1);
+});
+
+test('roteador despacha hub_btn_arte e botão da tela efêmera usa deferUpdate', async () => {
+  const ordem = [];
+  mockBanco({
+    rascunho: {
+      guildId: 'g1', userId: 'u1', estado: 'aguardando-dados',
+      respostas: { exibirIdade: null }, previa: {}, save: async () => {}
+    }
+  });
+  const registry = new InteractionRegistry();
+  register(registry);
+  const i = interacaoHub(ordem);
+  i.customId = 'arte_idade_nao';
+  i.message = { flags: { bitfield: 64 } }; // tela efêmera da arte
+  const handled = await registry.dispatch(i);
+  assert.equal(handled, true);
+  assert.equal(ordem[0], 'deferUpdate');
+  assert.equal(ordem.at(-1), 'editReply');
+});

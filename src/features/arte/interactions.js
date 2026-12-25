@@ -12,9 +12,20 @@ const render = require('./render');
 const vendo = new Map();
 const ArteMembro = require('../../db/models/arteMembro');
 const PerfilMembro = require('../../db/models/perfilMembro');
-const { responderEfemero } = require('../hub/efemero');
+const { responderEfemero, mensagemEhEfemera } = require('../hub/efemero');
 const { idadeDoPerfil } = require('../lgpd/service');
 const svc = require('./service');
+
+// Defere ANTES de banco/render: o Discord dá ~3s para a primeira resposta
+// e o clique faz consultas ao Mongo (galeria/ajuste ainda montam imagem
+// com Sharp) — sem defer, no Render Free estoura e o membro vê "sua
+// interação falhou" (bug de 25/12/2026). Mesmo padrão do Álbum.
+// Modal (arte_musica_abrir) é a exceção: showModal não aceita defer.
+async function deferArte(interaction) {
+  if (interaction.deferred || interaction.replied) return;
+  if (mensagemEhEfemera(interaction.message)) await interaction.deferUpdate().catch(() => null);
+  else await interaction.deferReply({ flags: 64 }).catch(() => null);
+}
 
 async function obterOuCriar(guildId, userId) {
   let r = await ArteMembro.findOne({ guildId, userId });
@@ -130,7 +141,7 @@ async function fotoBufferDe(interaction, r) {
     if (r.fotoEscolha === 'foto') url = r.fotoUrl;
     else if (r.fotoEscolha === 'avatar') url = interaction.user.displayAvatarURL({ extension: 'png', size: 512 });
     if (!url) return null;
-    const resp = await fetch(url);
+    const resp = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!resp.ok) return null;
     return Buffer.from(await resp.arrayBuffer());
   } catch (_) { return null; }
@@ -211,11 +222,13 @@ async function mostrar(interaction, rascunho) {
 }
 
 async function onAbrirArte(interaction) {
+  await deferArte(interaction);
   const r = await obterOuCriar(interaction.guildId, interaction.user.id);
   return mostrar(interaction, r);
 }
 
 async function comRascunho(interaction, fn) {
+  await deferArte(interaction);
   const r = await obterOuCriar(interaction.guildId, interaction.user.id);
   await fn(r);
   if (typeof r.save === 'function') await r.save();
@@ -244,6 +257,7 @@ function register(registry) {
   registry.button('arte_retomar', (i) => comRascunho(i, (r) => svc.retomar(r)));
   registry.button('arte_pausar', (i) => comRascunho(i, (r) => svc.pausar(r)));
   registry.button('arte_cancelar', async (i) => {
+    await deferArte(i);
     await ArteMembro.deleteMany({ guildId: i.guildId, userId: i.user.id });
     return responderEfemero(i, { content: '🗑️ Rascunho apagado. Se mudar de ideia, é só começar de novo pelo hub — sem cobrança.', embeds: [], components: [] });
   });
@@ -256,6 +270,7 @@ function register(registry) {
   registry.button('arte_foto_avatar', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { fotoEscolha: 'avatar', fotoConsentimentoEm: null })));
   registry.button('arte_foto_sem', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { fotoEscolha: 'sem-foto', fotoConsentimentoEm: null })));
   registry.button('arte_foto_enviar', async (i) => {
+    await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
     svc.aplicarResposta(r, { fotoEscolha: 'foto', fotoConsentimentoEm: new Date(), fotoAguardandoAte: new Date(Date.now() + 30 * 60 * 1000) });
     await r.save();
@@ -263,6 +278,7 @@ function register(registry) {
     return responderEfemero(i, { content: dm ? '📩 Te chamei no privado: manda a foto por lá e volta aqui.' : 'Não consegui te chamar no privado — libera DM de membros do servidor e toca de novo.', embeds: [], components: [] });
   });
   registry.button('arte_foto_ajustar', async (i) => {
+    await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
     return responderEfemero(i, await payloadAjusteFoto(i, r));
   });
@@ -270,6 +286,7 @@ function register(registry) {
     ['arte_ajuste_cima', { y: -0.2 }], ['arte_ajuste_baixo', { y: 0.2 }],
     ['arte_ajuste_esquerda', { x: -0.2 }], ['arte_ajuste_direita', { x: 0.2 }]]) {
     registry.button(id, async (i) => {
+      await deferArte(i);
       const r = await obterOuCriar(i.guildId, i.user.id);
       const atual = render.normalizarAjuste(r.respostas?.fotoAjuste);
       const novo = render.normalizarAjuste({
@@ -281,6 +298,7 @@ function register(registry) {
     });
   }
   registry.button('arte_ajuste_centro', async (i) => {
+    await deferArte(i);
     const r = await obterOuCriar(i.guildId, i.user.id);
     svc.aplicarResposta(r, { fotoAjuste: { zoom: 1, x: 0, y: 0 } });
     await r.save();
@@ -288,12 +306,14 @@ function register(registry) {
   });
   registry.button('arte_ajuste_pronto', (i) => comRascunho(i, () => {}));
   registry.button('arte_galeria_anterior', async (i) => {
+    await deferArte(i);
     const atual = catalogo.artePorId(vendo.get(i.user.id)) || catalogo.ARTES[0];
     vendo.set(i.user.id, catalogo.vizinha(atual.id, -1).id);
     const r = await obterOuCriar(i.guildId, i.user.id);
     return mostrar(i, r);
   });
   registry.button('arte_galeria_proxima', async (i) => {
+    await deferArte(i);
     const atual = catalogo.artePorId(vendo.get(i.user.id)) || catalogo.ARTES[0];
     vendo.set(i.user.id, catalogo.vizinha(atual.id, 1).id);
     const r = await obterOuCriar(i.guildId, i.user.id);
@@ -304,6 +324,7 @@ function register(registry) {
     svc.aplicarResposta(r, { arteEscolhida: atual.id });
   }));
   if (registry.select) registry.select('arte_galeria_categoria', async (i) => {
+    await deferArte(i);
     const lista = catalogo.artesDaCategoria(i.values[0]);
     if (lista.length) vendo.set(i.user.id, lista[0].id);
     const r = await obterOuCriar(i.guildId, i.user.id);
