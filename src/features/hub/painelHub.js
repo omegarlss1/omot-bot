@@ -10,7 +10,8 @@ function buildHub() {
     .setDescription([
       '🏛️ Bem-vindo à arena! Tudo que você precisa está aqui, num toque só.',
       '',
-      '📋 **Minha Ficha** — seu perfil de membro',
+      '👤 **Meu Perfil** — seu perfil de membro',
+      '🎨 **Continuar minha arte** — sua arte de membro, salva do ponto onde parou',
       '🏆 **Campeonatos** — o que está com inscrições abertas',
       '🎮 **Procurar Time** — chama a galera pra jogar',
       '🔊 **Call temporária** — sua sala de voz na hora',
@@ -24,7 +25,7 @@ function buildHub() {
     .setFooter({ text: 'Ômot • painel único — sempre aqui, sem caçar mensagem fixada' });
 
   const linha1 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('btn_iniciar_ficha').setLabel('Minha Ficha').setEmoji('📋').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('btn_iniciar_ficha').setLabel('Meu Perfil').setEmoji('👤').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('hub_btn_campeonatos').setLabel('Campeonatos').setEmoji('🏆').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('btn_abrir_modal_jogar').setLabel('Procurar Time').setEmoji('🎮').setStyle(ButtonStyle.Primary)
   );
@@ -39,7 +40,8 @@ function buildHub() {
     new ButtonBuilder().setCustomId('hub_btn_denunciar').setLabel('Denunciar').setEmoji('🛡️').setStyle(ButtonStyle.Secondary)
   );
   const linha4 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('hub_btn_conta').setLabel('Conta e histórico').setEmoji('🔑').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('hub_btn_conta').setLabel('Conta e histórico').setEmoji('🔑').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('hub_btn_arte').setLabel('Continuar minha arte').setEmoji('🎨').setStyle(ButtonStyle.Secondary)
   );
   return { embeds: [embed], components: [linha1, linha2, linha3, linha4] };
 }
@@ -52,7 +54,7 @@ function buildPainelLfg() {
     .setFooter({ text: 'Ômot • este painel se mantém sempre no fim da conversa' });
   const linha = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('btn_abrir_modal_jogar').setLabel('Chama Time').setEmoji('🎮').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('btn_iniciar_ficha').setLabel('Minha Ficha').setEmoji('📋').setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId('btn_iniciar_ficha').setLabel('Meu Perfil').setEmoji('👤').setStyle(ButtonStyle.Secondary)
   );
   return { embeds: [embed], components: [linha] };
 }
@@ -118,7 +120,7 @@ async function onHubAjuda(interaction) {
   return interaction.reply({
     content: [
       '🆘 **Ajuda rápida**',
-      '• **Ficha/perfil:** botão Minha Ficha aqui no hub.',
+      '• **Perfil:** botão Meu Perfil aqui no hub.',
       '• **Jogar agora:** Procurar Time chama a galera; Call temporária cria sua sala.',
       '• **Campeonato:** botão Campeonatos mostra os abertos; dentro do campeonato, o botão 🆘 do card chama a organização.',
       '• **Outra coisa:** chama um admin no canal de ajuda do servidor — sem vergonha, a gente resolve junto.'

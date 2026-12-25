@@ -2,6 +2,7 @@ const { syncGuildGames } = require('../../features/games/catalog');
 const { agendarBackup } = require('../../features/backup/backup');
 const { agendarMonitorCheckIn } = require('../../features/campeonato/services/checkinMonitor');
 const { agendarToque48h } = require('../../features/jornada/interactions');
+const { agendarLembretesArte } = require('../../features/arte/interactions');
 const { resolverEstruturaJornada } = require('../../features/jornada/estrutura');
 const { resolverCanalDirecao, registrarStatusDirecao } = require('../../features/denuncias/canalDirecao');
 const { executarMigracaoIdentidade } = require('../../features/identidade/migracao');
@@ -21,6 +22,7 @@ module.exports = {
     agendarBackup(client);
     agendarMonitorCheckIn(client);
     agendarToque48h(client);
+    agendarLembretesArte(client);
 
     await client.stores.gatilhos.load();
     await client.stores.calls.load(client);

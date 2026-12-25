@@ -11,6 +11,7 @@ const rankings = require('./rankings/interactions');
 const denuncias = require('./denuncias/interactions');
 const lgpd = require('./lgpd/interactions');
 const identidade = require('./identidade/interactions');
+const arte = require('./arte/interactions');
 
 function createFeatureRegistry() {
   const registry = new InteractionRegistry();
@@ -26,6 +27,7 @@ function createFeatureRegistry() {
   denuncias.register(registry);
   lgpd.register(registry);
   identidade.register(registry);
+  arte.register(registry);
   return registry;
 }
 

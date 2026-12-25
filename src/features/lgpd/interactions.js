@@ -6,6 +6,7 @@ const AvaliacaoPerfil = require('../../db/models/avaliacaoPerfil');
 const PessoaOmega = require('../../db/models/pessoaOmega');
 const VinculoIdentidade = require('../../db/models/vinculoIdentidade');
 const AuditoriaIdentidade = require('../../db/models/auditoriaIdentidade');
+const ArteMembro = require('../../db/models/arteMembro');
 const { responderEfemero } = require('../hub/efemero');
 const { aplicarSaida, apagarFotoBanner } = require('./service');
 const { pessoaDoDiscord } = require('../identidade/service');
@@ -15,7 +16,7 @@ function payloadPrivacidade(perfil) {
     .setCustomId('lgpd_saida_select')
     .setPlaceholder('Sair da Ômega: o que fazer com meus dados?')
     .addOptions([
-      { label: 'Apagar tudo', value: 'apagar-tudo', description: 'Apaga ficha, vínculos e histórico' },
+      { label: 'Apagar tudo', value: 'apagar-tudo', description: 'Apaga perfil, vínculos e histórico' },
       { label: 'Anonimizar histórico', value: 'anonimizar-historico', description: 'Apaga vínculos/dados; títulos ficam nome da época + Ω' },
       { label: 'Manter histórico com meu nick', value: 'manter-historico-nick', description: 'Apaga dados pessoais; histórico fica com o nick' }
     ]);
@@ -63,7 +64,7 @@ async function onSaidaSelect(interaction) {
   const pessoaId = await pessoaDoDiscord({ guildId: interaction.guildId, discordId: interaction.user.id }).catch(() => null);
   const r = await aplicarSaida(
     { guildId: interaction.guildId, pessoaId, userId: interaction.user.id, escolha },
-    { Pessoa: PessoaOmega, Vinculo: VinculoIdentidade, Perfil: PerfilMembro, Avaliacao: AvaliacaoPerfil, Auditoria: AuditoriaIdentidade }
+    { Pessoa: PessoaOmega, Vinculo: VinculoIdentidade, Perfil: PerfilMembro, Avaliacao: AvaliacaoPerfil, Auditoria: AuditoriaIdentidade, Arte: ArteMembro }
   );
   return responderEfemero(interaction, {
     content: `✅ Escolha registrada em ${r.registradaEm.toLocaleDateString('pt-BR')}: **${r.escolha}**. Você pode mudar de ideia depois e pedir exclusão a qualquer momento. Obrigado por ter feito parte da Ômega Ω`,

@@ -41,7 +41,7 @@ function buildPainelPrincipal() {
 
   const btnEditarFicha = new ButtonBuilder()
     .setCustomId('hub_btn_editar_ficha')
-    .setLabel('Editar minha ficha')
+    .setLabel('Editar meu perfil')
     .setEmoji('✏️')
     .setStyle(ButtonStyle.Primary);
 

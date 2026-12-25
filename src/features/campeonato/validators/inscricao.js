@@ -24,10 +24,10 @@ function temAlgumCargoRank(member, ranks) {
 }
 
 function perfilValido(perfil) {
-  if (!perfil) return { ok: false, motivo: 'Perfil não encontrado. Preencha sua ficha antes de se inscrever.' };
-  if (!perfil.nick_principal) return { ok: false, motivo: 'Seu nick principal não está cadastrado. Preencha a ficha.' };
+  if (!perfil) return { ok: false, motivo: 'Perfil não encontrado. Preencha seu perfil antes de se inscrever.' };
+  if (!perfil.nick_principal) return { ok: false, motivo: 'Seu nick principal não está cadastrado. Preencha o perfil.' };
   if (!perfil.rankX1 && !perfil.rankX2) {
-    return { ok: false, motivo: 'Você precisa ter pelo menos um rank cadastrado (X1 ou X2) na ficha.' };
+    return { ok: false, motivo: 'Você precisa ter pelo menos um rank cadastrado (X1 ou X2) no perfil.' };
   }
   return { ok: true };
 }
@@ -58,7 +58,7 @@ function validarInscricao({ member, perfil, ranksDisponiveis }) {
   }
   if (!rankSnapshotEhCompativel(perfil, rankComCargo)) {
     throw new InscricaoError(
-      `Seu rank no perfil (${rankDoPerfil(perfil)}) não confere com o cargo (${rankComCargo}). Atualize sua ficha.`,
+      `Seu rank no perfil (${rankDoPerfil(perfil)}) não confere com o cargo (${rankComCargo}). Atualize seu perfil.`,
       'INSCRICAO_RANK_DIVERGENTE'
     );
   }

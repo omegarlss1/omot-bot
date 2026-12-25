@@ -55,10 +55,10 @@ async function onSelectCandidato(interaction) {
     .addOptions(svc.FUNDAMENTOS.map((f) => ({ label: ROTULOS[f], value: f })));
   return responderEfemero(interaction, {
     embeds: [new EmbedBuilder().setTitle('⚖️ Conferência — é a mesma pessoa?').setColor(COR).setDescription([
-      `**Discord atual:** <@${sessao.discordId}>${perfil?.nick_principal ? ` • ficha: ${perfil.nick_principal}` : ' • sem ficha ainda'}`,
+      `**Discord atual:** <@${sessao.discordId}>${perfil?.nick_principal ? ` • perfil: ${perfil.nick_principal}` : ' • sem perfil ainda'}`,
       `**Registro histórico:** ${registro?.nomeExibicao || 'histórico'} • aliases: ${registro?.aliases.join(', ') || '-'} • ${registro?.titulos ?? '?'} título(s), ${registro?.edicoes ?? '?'} edição(ões) • ${registro?.status || ''}`,
       '',
-      'Confirmar funde a pessoa provisória no histórico: cargos/ficha reaplicados, auditoria com seu nome e fundamento, membro avisado por DM.',
+      'Confirmar funde a pessoa provisória no histórico: cargos/perfil reaplicados, auditoria com seu nome e fundamento, membro avisado por DM.',
       'Título/pódio exige **duas evidências** marcadas.'
     ].join('\n'))],
     components: [

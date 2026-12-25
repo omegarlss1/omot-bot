@@ -147,7 +147,7 @@ const INSTRUCOES_RANKS = 'ℹ️ **Atenção aos Ranks (X1 e X2):**\nSelecione o
 
 function rowEditarFicha() {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar ficha').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('btn_editar_ficha').setLabel('Editar perfil').setEmoji('✏️').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('btn_privacidade').setLabel('Privacidade').setEmoji('🔒').setStyle(ButtonStyle.Secondary)
   );
 }
@@ -159,7 +159,7 @@ function rowVoltarAoPerfil() {
 }
 
 // Minha Ficha (hub e /ficha): quem já tem ficha abre a VISÃO do perfil com
-// as abas (Ficha & Dados / Avaliação / Stats & Medalhas / 🏆 Álbum de Conquistas) e botão
+// as abas (Perfil & Dados / Avaliação / Stats & Medalhas / 🏆 Álbum de Conquistas) e botão
 // "Editar ficha"; quem ainda não tem vai direto para a criação (etapas).
 async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;
@@ -189,7 +189,7 @@ async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
 
   if (selecoesCompletas) {
     componentes = buildFichaNavegacao(dadosSalvos);
-    content = `${INSTRUCOES_RANKS}\n\n📋 **Painel da Ficha de Membro:**\nClique em qualquer etapa abaixo para preencher ou editar:`;
+    content = `${INSTRUCOES_RANKS}\n\n📋 **Painel do Perfil:**\nClique em qualquer etapa abaixo para preencher ou editar:`;
   } else {
     componentes = buildFichaSelects(dadosSalvos);
     content = `${INSTRUCOES_RANKS}\n\nEscolha as opções fixas abaixo para liberar os formulários:`;
@@ -225,7 +225,7 @@ async function onSelectFichaOpcao(interaction) {
   }
 
   return responderFichaNoPainel(interaction, {
-    content: `${INSTRUCOES_RANKS}\n\n🎉 **Opções fixas configuradas!**\nClique nas etapas abaixo para preencher os dados da sua ficha:`,
+    content: `${INSTRUCOES_RANKS}\n\n🎉 **Opções fixas configuradas!**\nClique nas etapas abaixo para preencher os dados do seu perfil:`,
     embeds: [],
     components: compactarLinhasComponentes(buildFichaNavegacao(novo))
   });

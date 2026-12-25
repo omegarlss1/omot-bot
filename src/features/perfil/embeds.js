@@ -128,7 +128,7 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_aba_perfil_ficha_${targetId}`)
-      .setLabel('👤 Ficha & Dados')
+      .setLabel('👤 Perfil & Dados')
       .setStyle(abaFichaStyle),
     new ButtonBuilder()
       .setCustomId(`btn_aba_perfil_avaliacao_${targetId}`)
@@ -151,7 +151,7 @@ function buildNavegacaoNichosPerfil(targetId, abaAtiva = 'ficha') {
   return [row];
 }
 
-// ─── ABA 1: Ficha & Dados ─────────────────────────────────────────────────────
+// ─── ABA 1: Perfil & Dados ─────────────────────────────────────────────────────
 
 function buildEmbedFicha(perfil, member) {
   const nickPrincipal = perfil?.nick_principal || perfil?.nickJogo || member?.displayName || 'Não informado';
@@ -331,7 +331,7 @@ function buildNicksSecundariosView(dados = {}) {
 
   return {
     embeds: [new EmbedBuilder()
-      .setTitle('Nicks da ficha')
+      .setTitle('Nicks do perfil')
       .setDescription(`Nick principal: **${principal}**\nSecundários (${secundarios.length}): ${resumo}`)],
     components: [new ActionRowBuilder().addComponents(botoes)]
   };

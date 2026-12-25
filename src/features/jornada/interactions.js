@@ -186,7 +186,7 @@ async function onDesbloqueia(interaction) {
       '🔓 **O que cada etapa desbloqueia**',
       '👀 **Visitante** — vitrine: boas-vindas, regras, avisos e a história da Ômega.',
       '🌱 **Chegando** — #primeiros-passos, Procurar Players, casual e x1 casual, avisos só do que você pode jogar.',
-      'Ω **Aspirante** — ficha em construção, prévia do banner oficial e casual com oficiais.',
+      'Ω **Aspirante** — perfil em construção, prévia do banner oficial e casual com oficiais.',
       '🏛️ **Membro Ômega** — geral, calls oficiais, rankings, busca de perfis, campeonato oficial, banner oficial e post de Novo Membro.'
     ].join('\n'),
     embeds: [], components: []
@@ -214,7 +214,7 @@ async function onDadosMinimos(interaction) {
   }).lean().catch(() => null);
   if (!dadosMinimosCompletos(perfil)) {
     return responderEfemero(interaction, {
-      content: '📋 Ainda faltam dados mínimos na sua ficha (nick, nome, estado/país e rank). Abre **Minha Ficha** no hub, completa lá e volta aqui.',
+      content: '📋 Ainda faltam dados mínimos no seu perfil (nick, nome, estado/país e rank). Abre **Meu Perfil** no hub, completa lá e volta aqui.',
       embeds: [], components: []
     });
   }
@@ -226,7 +226,7 @@ async function onDadosMinimos(interaction) {
   const payload = buildMinhaJornada(jornada);
   // Post de Novo Membro: porte segurado por Alex — não dispara aqui ainda.
   payload.content = etapa === 'membro'
-    ? '🏛️ **Você é Membro Ômega!** Primeira missão: sua avaliação de 75 indicadores na ficha — sem pressa, ela não é barreira.'
+    ? '🏛️ **Você é Membro Ômega!** Primeira missão: sua avaliação de 75 indicadores no perfil — sem pressa, ela não é barreira.'
     : '📋 Dados mínimos completos! Com símbolo assumido e 2 dias de participação, a virada acontece.';
   return responderEfemero(interaction, payload);
 }

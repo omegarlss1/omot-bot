@@ -80,18 +80,31 @@ function usoAutoavaliacaoPermitido(finalidade) {
 // Saída: aplica a escolha registrada. Modelos injetáveis p/ teste.
 async function aplicarSaida({ guildId, pessoaId, userId, escolha, agora = new Date() }, modelos) {
   const escolhaFinal = ESCOLHAS_SAIDA.includes(escolha) ? escolha : ESCOLHA_PADRAO_FORA_DO_BOT;
-  const { Pessoa, Vinculo, Perfil, Avaliacao, Auditoria } = modelos;
+  const { Pessoa, Vinculo, Perfil, Avaliacao, Auditoria, Arte } = modelos;
   const perfil = Perfil ? await Perfil.findOne({ guildId, userId }).lean() : null;
   const nickEpoca = perfil?.nick_principal || null;
 
   if (escolhaFinal === 'apagar-tudo') {
+    if (Arte) await Arte.deleteMany({ guildId, userId });
     if (Perfil) await Perfil.deleteMany({ guildId, userId });
     if (Avaliacao) await Avaliacao.deleteMany({ guildId, userId });
     if (Vinculo) await Vinculo.deleteMany({ guildId, pessoaId });
     if (Pessoa) await Pessoa.deleteMany({ guildId, pessoaId });
   } else {
     // Anonimizar ou manter nick: vínculos e dados pessoais saem;
-    // histórico (títulos/conquistas na Pessoa) fica.
+    // histórico (títulos/conquistas na Pessoa) fica. Rascunho de arte
+    // é dado pessoal em andamento: apaga; arte já publicada é registro
+    // histórico e segue a escolha (nick da época + Ω ou nick mantido).
+    if (Arte) {
+      await Arte.deleteMany({ guildId, userId, estado: { $ne: 'publicada' } });
+      if (escolhaFinal === 'anonimizar-historico') {
+        await Arte.updateMany({ guildId, userId }, { $set: {
+          'respostas.exibirIdade': false, 'respostas.idadeNaArte': null,
+          'respostas.fotoEscolha': 'sem-foto', 'respostas.fotoConsentimentoEm': null,
+          'instagram.legenda': null, 'instagram.musicaTexto': null
+        } });
+      }
+    }
     if (Vinculo) await Vinculo.deleteMany({ guildId, pessoaId });
     if (Perfil) {
       await Perfil.updateMany({ guildId, userId }, {

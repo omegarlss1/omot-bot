@@ -76,10 +76,10 @@ function proximaAcao(jornada) {
     }
   }
   if (etapa === 'aspirante') {
-    return 'Completa os dados mínimos da sua ficha pra virar Membro Ômega.';
+    return 'Completa os dados mínimos do seu perfil pra virar Membro Ômega.';
   }
   if (!jornada.missaoAvaliacao75) {
-    return 'Primeira missão de Membro: sua avaliação de 75 indicadores na ficha.';
+    return 'Primeira missão de Membro: sua avaliação de 75 indicadores no perfil.';
   }
   return 'Você é Membro Ômega. A arena é sua — campeonatos, rankings e o Álbum te esperam.';
 }
