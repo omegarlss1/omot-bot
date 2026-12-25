@@ -2,9 +2,14 @@
 // Retomada pelo hub ("Continuar minha arte") volta do ponto parado;
 // cada resposta salva o rascunho na hora.
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  ModalBuilder, TextInputBuilder, TextInputStyle
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle,
+  StringSelectMenuBuilder, StringSelectMenuOptionBuilder
 } = require('discord.js');
+const catalogo = require('./catalogo');
+const render = require('./render');
+// Arte sendo vista na galeria por membro (transitório; escolha salva no rascunho).
+const vendo = new Map();
 const ArteMembro = require('../../db/models/arteMembro');
 const PerfilMembro = require('../../db/models/perfilMembro');
 const { responderEfemero } = require('../hub/efemero');
@@ -77,6 +82,17 @@ async function payloadArte(interaction, rascunho) {
       botao('arte_foto_avatar', 'Usar meu avatar do Discord'),
       botao('arte_foto_sem', 'Sem foto, só nick')
     ));
+    if (r.fotoEscolha === 'foto') {
+      linhas.push(r.fotoUrl
+        ? 'Foto recebida. Ajuste o enquadramento (zoom e posição) com prévia ao vivo antes de seguir.'
+        : 'Toque em **Enviar minha foto**: o Ômot te chama no privado e você manda a imagem por lá.');
+      rows.push(new ActionRowBuilder().addComponents(
+        botao('arte_foto_enviar', r.fotoUrl ? 'Trocar foto' : 'Enviar minha foto', ButtonStyle.Primary),
+        ...(r.fotoUrl ? [botao('arte_foto_ajustar', 'Ajustar enquadramento')] : [])
+      ));
+    }
+  } else if (passo === 'galeria') {
+    return payloadGaleria(interaction, rascunho, perfil, linhas);
   } else if (passo === 'musica') {
     linhas.push('Qual música acompanha sua publicação no Instagram? Nome e artista — e já deixa uma segunda opção, caso a primeira não esteja disponível no app.');
     rows.push(new ActionRowBuilder().addComponents(
@@ -92,6 +108,8 @@ async function payloadArte(interaction, rascunho) {
     linhas.push(`• Idade: ${r.exibirIdade && r.idadeNaArte ? `${r.idadeNaArte} anos` : 'não exibida'}`);
     linhas.push(`• Imagem: ${{ foto: 'sua foto consentida', avatar: 'avatar do Discord', 'sem-foto': 'sem foto, só nick' }[r.fotoEscolha] || '-'}`);
     linhas.push(`• Música: ${svc.musicaTexto(r) || 'sem música'}`);
+    const arteSel = catalogo.artePorId(r.arteEscolhida);
+    if (arteSel) linhas.push(`• Arte: **${arteSel.nome}** (escolha livre, sem escada de nível)`);
     rows.push(new ActionRowBuilder().addComponents(
       botao('arte_aprovar', 'Aprovar e entrar na fila', ButtonStyle.Success),
       botao('arte_editar', 'Editar respostas'),
@@ -103,6 +121,89 @@ async function payloadArte(interaction, rascunho) {
     botao('arte_cancelar', 'Cancelar e apagar rascunho', ButtonStyle.Danger)
   ));
   return { content: linhas.join('\n'), embeds: [], components: rows.slice(0, 5) };
+}
+
+
+async function fotoBufferDe(interaction, r) {
+  try {
+    let url = null;
+    if (r.fotoEscolha === 'foto') url = r.fotoUrl;
+    else if (r.fotoEscolha === 'avatar') url = interaction.user.displayAvatarURL({ extension: 'png', size: 512 });
+    if (!url) return null;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    return Buffer.from(await resp.arrayBuffer());
+  } catch (_) { return null; }
+}
+
+async function payloadGaleria(interaction, rascunho, perfil, linhasBase) {
+  const r = rascunho.respostas || {};
+  const atual = catalogo.artePorId(vendo.get(interaction.user.id)) || catalogo.ARTES[0];
+  const cat = catalogo.CATEGORIAS.find((c) => c.id === atual.categoria);
+  const lista = catalogo.artesDaCategoria(atual.categoria);
+  const pos = lista.findIndex((a) => a.id === atual.id) + 1;
+  const linhas = [...linhasBase,
+    `🖼️ **Galeria de artes** — 32 artes, escolha livre de qualquer membro, sem escada de nível.`,
+    `${cat.emoji} **${cat.nome}** · arte ${pos} de ${lista.length} da categoria: **${atual.nome}**`,
+    'A prévia já vem montada com seus dados e sua foto. Navegue e toque em **Escolher essa**.'
+  ];
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('arte_galeria_categoria')
+    .setPlaceholder('Trocar de categoria')
+    .addOptions(catalogo.CATEGORIAS.map((c) => new StringSelectMenuOptionBuilder()
+      .setLabel(`${c.emoji} ${c.nome}`).setValue(c.id).setDefault(c.id === atual.categoria)));
+  const rows = [
+    new ActionRowBuilder().addComponents(select),
+    new ActionRowBuilder().addComponents(
+      botao('arte_galeria_anterior', '◀ Anterior'),
+      botao('arte_galeria_escolher', '✅ Escolher essa', ButtonStyle.Success),
+      botao('arte_galeria_proxima', 'Próxima ▶')
+    ),
+    new ActionRowBuilder().addComponents(
+      botao('arte_foto_ajustar', 'Ajustar foto'),
+      botao('arte_pausar', 'Pausar por agora'),
+      botao('arte_cancelar', 'Cancelar e apagar rascunho', ButtonStyle.Danger)
+    )
+  ];
+  let files = [];
+  try {
+    const img = await render.montarArte({
+      arteId: atual.id, perfil: perfil || {}, respostas: r,
+      fotoBuffer: await fotoBufferDe(interaction, r)
+    });
+    files = [new AttachmentBuilder(img, { name: 'previa-arte.jpg' })];
+  } catch (_) { /* prévia textual segue */ }
+  return { content: linhas.join('\n'), embeds: [], components: rows, files };
+}
+
+async function payloadAjusteFoto(interaction, rascunho) {
+  const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean().catch(() => null);
+  const r = rascunho.respostas || {};
+  const ajuste = render.normalizarAjuste(r.fotoAjuste);
+  const linhas = [
+    '🖼️ **Ajustar enquadramento da foto** — só você vê.',
+    `Zoom ${ajuste.zoom.toFixed(2)}x · posição ${ajuste.x}, ${ajuste.y}. Cada toque regenera a prévia.`,
+    'No Discord não dá para arrastar com o dedo; os botões movem e dão zoom no quadrado até ficar do seu jeito.'
+  ];
+  const rows = [
+    new ActionRowBuilder().addComponents(
+      botao('arte_ajuste_zoom_mais', '🔍 Zoom +'), botao('arte_ajuste_zoom_menos', 'Zoom −'),
+      botao('arte_ajuste_cima', '⬆'), botao('arte_ajuste_baixo', '⬇')
+    ),
+    new ActionRowBuilder().addComponents(
+      botao('arte_ajuste_esquerda', '⬅'), botao('arte_ajuste_direita', '➡'),
+      botao('arte_ajuste_centro', 'Centralizar'), botao('arte_ajuste_pronto', '✅ Pronto', ButtonStyle.Success)
+    )
+  ];
+  let files = [];
+  try {
+    const img = await render.montarArte({
+      arteId: r.arteEscolhida || vendo.get(interaction.user.id) || 'arte-01',
+      perfil: perfil || {}, respostas: r, fotoBuffer: await fotoBufferDe(interaction, r)
+    });
+    files = [new AttachmentBuilder(img, { name: 'ajuste-foto.jpg' })];
+  } catch (_) {}
+  return { content: linhas.join('\n'), embeds: [], components: rows, files };
 }
 
 async function mostrar(interaction, rascunho) {
@@ -154,6 +255,60 @@ function register(registry) {
   registry.button('arte_foto_foto', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { fotoEscolha: 'foto', fotoConsentimentoEm: new Date() })));
   registry.button('arte_foto_avatar', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { fotoEscolha: 'avatar', fotoConsentimentoEm: null })));
   registry.button('arte_foto_sem', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { fotoEscolha: 'sem-foto', fotoConsentimentoEm: null })));
+  registry.button('arte_foto_enviar', async (i) => {
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    svc.aplicarResposta(r, { fotoEscolha: 'foto', fotoConsentimentoEm: new Date(), fotoAguardandoAte: new Date(Date.now() + 30 * 60 * 1000) });
+    await r.save();
+    const dm = await i.user.send('🎨 Manda aqui sua foto para a arte de membro (vale por 30 minutos). Ela só entra na arte com seu consentimento, revogável quando quiser — depois você ajusta o enquadramento com prévia.').catch(() => null);
+    return responderEfemero(i, { content: dm ? '📩 Te chamei no privado: manda a foto por lá e volta aqui.' : 'Não consegui te chamar no privado — libera DM de membros do servidor e toca de novo.', embeds: [], components: [] });
+  });
+  registry.button('arte_foto_ajustar', async (i) => {
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    return responderEfemero(i, await payloadAjusteFoto(i, r));
+  });
+  for (const [id, delta] of [['arte_ajuste_zoom_mais', { zoom: 0.25 }], ['arte_ajuste_zoom_menos', { zoom: -0.25 }],
+    ['arte_ajuste_cima', { y: -0.2 }], ['arte_ajuste_baixo', { y: 0.2 }],
+    ['arte_ajuste_esquerda', { x: -0.2 }], ['arte_ajuste_direita', { x: 0.2 }]]) {
+    registry.button(id, async (i) => {
+      const r = await obterOuCriar(i.guildId, i.user.id);
+      const atual = render.normalizarAjuste(r.respostas?.fotoAjuste);
+      const novo = render.normalizarAjuste({
+        zoom: atual.zoom + (delta.zoom || 0), x: atual.x + (delta.x || 0), y: atual.y + (delta.y || 0)
+      });
+      svc.aplicarResposta(r, { fotoAjuste: novo });
+      await r.save();
+      return responderEfemero(i, await payloadAjusteFoto(i, r));
+    });
+  }
+  registry.button('arte_ajuste_centro', async (i) => {
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    svc.aplicarResposta(r, { fotoAjuste: { zoom: 1, x: 0, y: 0 } });
+    await r.save();
+    return responderEfemero(i, await payloadAjusteFoto(i, r));
+  });
+  registry.button('arte_ajuste_pronto', (i) => comRascunho(i, () => {}));
+  registry.button('arte_galeria_anterior', async (i) => {
+    const atual = catalogo.artePorId(vendo.get(i.user.id)) || catalogo.ARTES[0];
+    vendo.set(i.user.id, catalogo.vizinha(atual.id, -1).id);
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    return mostrar(i, r);
+  });
+  registry.button('arte_galeria_proxima', async (i) => {
+    const atual = catalogo.artePorId(vendo.get(i.user.id)) || catalogo.ARTES[0];
+    vendo.set(i.user.id, catalogo.vizinha(atual.id, 1).id);
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    return mostrar(i, r);
+  });
+  registry.button('arte_galeria_escolher', (i) => comRascunho(i, (r) => {
+    const atual = catalogo.artePorId(vendo.get(i.user.id)) || catalogo.ARTES[0];
+    svc.aplicarResposta(r, { arteEscolhida: atual.id });
+  }));
+  if (registry.select) registry.select('arte_galeria_categoria', async (i) => {
+    const lista = catalogo.artesDaCategoria(i.values[0]);
+    if (lista.length) vendo.set(i.user.id, lista[0].id);
+    const r = await obterOuCriar(i.guildId, i.user.id);
+    return mostrar(i, r);
+  });
   registry.button('arte_musica_abrir', (i) => i.showModal(modalMusica()));
   registry.button('arte_musica_sem', (i) => comRascunho(i, (r) => svc.aplicarResposta(r, { semMusica: true })));
   registry.button('arte_editar', (i) => comRascunho(i, (r) => {
@@ -210,4 +365,17 @@ function agendarLembretesArte(client) {
   return timer;
 }
 
-module.exports = { register, onAbrirArte, payloadArte, verificarLembretesArte, agendarLembretesArte };
+// Foto enviada no privado dentro da janela de 30 min entra no rascunho.
+async function aoMensagemArte(message) {
+  if (message.author.bot || message.guild) return false;
+  const anexo = message.attachments?.find((a) => (a.contentType || '').startsWith('image/'));
+  if (!anexo) return false;
+  const r = await ArteMembro.findOne({ userId: message.author.id }).catch(() => null);
+  if (!r || !r.respostas?.fotoAguardandoAte || new Date(r.respostas.fotoAguardandoAte) < new Date()) return false;
+  svc.aplicarResposta(r, { fotoUrl: anexo.url, fotoAguardandoAte: null });
+  await r.save();
+  await message.reply('✅ Foto recebida! Volta no hub do Ômot, em **Continuar minha arte**, para ajustar o enquadramento e escolher sua arte.').catch(() => {});
+  return true;
+}
+
+module.exports = { register, onAbrirArte, payloadArte, payloadGaleria, payloadAjusteFoto, aoMensagemArte, verificarLembretesArte, agendarLembretesArte };

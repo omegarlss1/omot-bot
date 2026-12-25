@@ -19,6 +19,8 @@ test('rascunho avança passo a passo e cada resposta muda o estado', () => {
   svc.aplicarResposta(r, { exibirIdade: true, idadeNaArte: 20 });
   assert.equal(r.estado, 'aguardando-foto');
   svc.aplicarResposta(r, { fotoEscolha: 'avatar' });
+  assert.equal(r.estado, 'aguardando-arte');
+  svc.aplicarResposta(r, { arteEscolhida: 'arte-01' });
   assert.equal(r.estado, 'aguardando-musica');
   svc.aplicarResposta(r, { musica: { nome: 'A', artista: 'B' }, musicaAlternativa: { nome: 'C', artista: 'D' } });
   assert.equal(r.estado, 'aguardando-aprovacao');
@@ -28,7 +30,7 @@ test('rascunho avança passo a passo e cada resposta muda o estado', () => {
 test('alternativas: sem foto e sem música fecham o fluxo', () => {
   const r = rascunhoBase();
   svc.aplicarResposta(r, { exibirIdade: false });
-  svc.aplicarResposta(r, { fotoEscolha: 'sem-foto' });
+  svc.aplicarResposta(r, { fotoEscolha: 'sem-foto', arteEscolhida: 'arte-32' });
   svc.aplicarResposta(r, { semMusica: true });
   assert.equal(svc.proximoPasso(r), 'previa');
   const ok = svc.aprovarPrevia(r, perfil);
@@ -51,7 +53,7 @@ test('pausar não perde o ponto e retomar volta ao mesmo estado', () => {
 test('prévia versionada: editar após aprovar invalida aprovação e fila', () => {
   const r = rascunhoBase();
   svc.aplicarResposta(r, { exibirIdade: false });
-  svc.aplicarResposta(r, { fotoEscolha: 'avatar' });
+  svc.aplicarResposta(r, { fotoEscolha: 'avatar', arteEscolhida: 'arte-01' });
   svc.aplicarResposta(r, { musica: { nome: 'A', artista: 'B' } });
   svc.aprovarPrevia(r, perfil);
   assert.equal(r.previa.aprovadaVersao, 1);
@@ -81,7 +83,7 @@ test('fila: posição visível e visão da organização sem dado privado', () =
   const b = rascunhoBase(); b.userId = 'u2';
   for (const r of [a, b]) {
     svc.aplicarResposta(r, { exibirIdade: true, idadeNaArte: 33 });
-    svc.aplicarResposta(r, { fotoEscolha: 'foto' });
+    svc.aplicarResposta(r, { fotoEscolha: 'foto', arteEscolhida: 'arte-01' });
     svc.aplicarResposta(r, { musica: { nome: 'Segredo', artista: 'Alguém' } });
   }
   svc.aprovarPrevia(a, perfil, new Date('2026-12-20T12:00:00-03:00'));

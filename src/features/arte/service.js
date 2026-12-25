@@ -11,6 +11,7 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const ROTULOS_ESTADO = {
   'aguardando-dados': 'aguardando seus dados',
   'aguardando-foto': 'aguardando a foto (ou alternativa)',
+  'aguardando-arte': 'escolhendo sua arte na galeria',
   'aguardando-musica': 'aguardando a música',
   'aguardando-aprovacao': 'aguardando sua aprovação da prévia',
   'aprovada-na-fila': 'aprovada, na fila de publicação',
@@ -28,6 +29,7 @@ function proximoPasso(rascunho) {
   const r = rascunho?.respostas || {};
   if (r.exibirIdade === null || r.exibirIdade === undefined) return 'dados';
   if (!r.fotoEscolha) return 'foto';
+  if (!r.arteEscolhida) return 'galeria';
   if (!r.semMusica && !musicaPreenchida(r.musica)) return 'musica';
   return 'previa';
 }
@@ -36,6 +38,7 @@ function estadoPeloPasso(passo) {
   return {
     dados: 'aguardando-dados',
     foto: 'aguardando-foto',
+    galeria: 'aguardando-arte',
     musica: 'aguardando-musica',
     previa: 'aguardando-aprovacao'
   }[passo];
@@ -52,6 +55,9 @@ function hashDadosArte(rascunho, perfil) {
     exibirIdade: r.exibirIdade ?? null,
     idadeNaArte: r.exibirIdade ? (r.idadeNaArte ?? null) : null,
     fotoEscolha: r.fotoEscolha || null,
+    arteEscolhida: r.arteEscolhida || null,
+    fotoAjuste: r.fotoAjuste || null,
+    fotoUrl: r.fotoUrl || null,
     musica: r.semMusica ? null : (r.musica || null),
     musicaAlternativa: r.musicaAlternativa || null
   });

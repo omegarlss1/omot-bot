@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 // Rascunho salvo a cada resposta, sem expiração enquanto membro.
 // Pausar nunca bloqueia nível/benefícios: a arte celebra, não tranca.
 const ESTADOS_ARTE = [
-  'aguardando-dados', 'aguardando-foto', 'aguardando-musica',
+  'aguardando-dados', 'aguardando-foto', 'aguardando-arte', 'aguardando-musica',
   'aguardando-aprovacao', 'aprovada-na-fila', 'publicada',
   'pausada', 'precisa-correcao'
 ];
@@ -28,6 +28,16 @@ const arteMembroSchema = new mongoose.Schema({
     // 'foto' (consentida) | 'avatar' | 'sem-foto' | null (não escolheu)
     fotoEscolha: { type: String, enum: ['foto', 'avatar', 'sem-foto', null], default: null },
     fotoConsentimentoEm: { type: Date, default: null },
+    // Galeria: arte escolhida livremente (32 aprovadas, sem escada).
+    arteEscolhida: { type: String, default: null },
+    // Foto enviada pelo membro (URL do anexo Discord) + enquadramento.
+    fotoUrl: { type: String, default: null },
+    fotoAguardandoAte: { type: Date, default: null },
+    fotoAjuste: {
+      zoom: { type: Number, default: 1 },
+      x: { type: Number, default: 0 },
+      y: { type: Number, default: 0 }
+    },
     musica: { type: musicaSchema, default: () => ({}) },
     musicaAlternativa: { type: musicaSchema, default: () => ({}) },
     // Membro pode declarar que não quer música (publica sem / espera).

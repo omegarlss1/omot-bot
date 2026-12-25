@@ -1,10 +1,12 @@
 const { aoMensagem } = require('../../features/hub/painelVivo');
+const { aoMensagemArte } = require('../../features/arte/interactions');
 
 module.exports = {
   name: 'messageCreate',
   async execute(message) {
     if (message.author.bot) return;
     aoMensagem(message).catch(() => {});
+    if (await aoMensagemArte(message).catch(() => false)) return;
 
     const texto = message.content.trim();
     if (!/^!avaliar$/i.test(texto) && !/^\/avaliar$/i.test(texto)) return;
