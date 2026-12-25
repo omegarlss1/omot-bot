@@ -127,3 +127,51 @@ test('jornada: membro nunca vê "Curioso" nos textos', () => {
       && !/cargoCurioso|canalCuriosos|etapa === 'curioso'|curioso:/.test(l));
   assert.deepEqual(linhasMembro, []);
 });
+
+test('estrutura: renomeação Nível 2/7/8 resolve pelos mesmos IDs', async () => {
+  limparCacheEstrutura();
+  const roles = new Map([
+    ['1', { id: '1584330466209833081', name: 'Nível 2 · Chegando' }],
+    ['2', { id: '1584330542856540160', name: 'Nível 7 · Aspirante' }],
+    ['3', { id: '1543641890686115923', name: 'Nível 8 · Membro' }],
+    ['4', { id: '9001', name: 'Nível 1 · Visitante' }]
+  ]);
+  for (let n = 9; n <= 20; n += 1) {
+    roles.set(String(n), { id: `90${n}`, name: `Nível ${n} · Título ${n}` });
+  }
+  const guild = { id: 'guild-niveis', roles: { cache: roles }, channels: { cache: new Map() } };
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoChegandoId, '1584330466209833081');
+  assert.equal(cfg.cargoAspiranteId, '1584330542856540160');
+  assert.equal(cfg.cargoMembroId, '1543641890686115923');
+});
+
+test('estrutura: ID registrado de Aspirante/Membro segura nome futuro', async () => {
+  limparCacheEstrutura();
+  const guild = {
+    id: 'guild-id-2',
+    roles: { cache: new Map([
+      ['2', { id: '1584330542856540160', name: 'Nome Futuro' }],
+      ['3', { id: '1543641890686115923', name: 'Outro Nome' }]
+    ]) },
+    channels: { cache: new Map() }
+  };
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoAspiranteId, '1584330542856540160');
+  assert.equal(cfg.cargoMembroId, '1543641890686115923');
+});
+
+test('estrutura: busca exata não confunde Membro com outros cargos', async () => {
+  limparCacheEstrutura();
+  const guild = {
+    id: 'guild-exato',
+    roles: { cache: new Map([
+      ['1', { id: '111', name: 'Membro Honorário' }],
+      ['2', { id: '222', name: 'Nível 9 · Membro' }],
+      ['3', { id: '333', name: 'Ex-Membro' }]
+    ]) },
+    channels: { cache: new Map() }
+  };
+  const cfg = await resolverEstruturaJornada(guild);
+  assert.equal(cfg.cargoMembroId, null);
+});

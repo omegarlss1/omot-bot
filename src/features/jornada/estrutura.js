@@ -12,7 +12,22 @@
 // por último, os IDs já registrados — renomear no servidor, mantendo
 // os IDs, não derruba a jornada em nenhum momento da transição.
 const ID_CARGO_CHEGANDO_REGISTRADO = '1584330466209833081';
+const ID_CARGO_ASPIRANTE_REGISTRADO = '1584330542856540160';
+const ID_CARGO_MEMBRO_REGISTRADO = '1543641890686115923';
 const ID_CANAL_PRIMEIROS_PASSOS_REGISTRADO = '1584332427315249192';
+
+// Renomeação de 25/12/2026 (frente Discord, reaproveitando IDs):
+// Chegando -> "Nível 2 · Chegando", Aspirante -> "Nível 7 · Aspirante",
+// Membro -> "Nível 8 · Membro"; nascem Nível 1 · Visitante e Nível 9-20
+// sem atribuição. Nomes aceitos por cargo, novo primeiro, antigo por
+// último; busca é por nome normalizado EXATO, então "membro" nunca casa
+// com "Nível 8 · Membro" nem com outro cargo, e os Nível 9-20 novos não
+// são confundidos com nenhum dos três. ID registrado é o último fallback.
+const NOMES_CARGO = {
+  chegando: ['nivel-2-chegando', '2-chegando', 'chegando-nivel-2', 'chegando', 'curioso'],
+  aspirante: ['nivel-7-aspirante', '7-aspirante', 'aspirante-nivel-7', 'aspirante'],
+  membro: ['nivel-8-membro', '8-membro', 'membro-nivel-8', 'membro']
+};
 
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map(); // guildId -> { cfg, em }
@@ -108,11 +123,17 @@ async function resolverEstruturaJornada(guild, { forcar = false } = {}) {
     canalMinhaJornadaId: acharPorNome(channels, 'minha-jornada', { contem: true })?.id || null,
     canalAjudaId: acharPorNome(channels, 'ajuda', { contem: true })?.id || null,
     cargoCuriosoId: env.cargoCuriosoId
-      || acharPorNomes(roles, ['chegando', 'curioso'])?.id
+      || acharPorNomes(roles, NOMES_CARGO.chegando)?.id
       || acharPorIdRegistrado(roles, ID_CARGO_CHEGANDO_REGISTRADO)?.id
       || null,
-    cargoAspiranteId: env.cargoAspiranteId || acharPorNome(roles, 'aspirante')?.id || null,
-    cargoMembroId: env.cargoMembroId || acharPorNome(roles, 'membro')?.id || null,
+    cargoAspiranteId: env.cargoAspiranteId
+      || acharPorNomes(roles, NOMES_CARGO.aspirante)?.id
+      || acharPorIdRegistrado(roles, ID_CARGO_ASPIRANTE_REGISTRADO)?.id
+      || null,
+    cargoMembroId: env.cargoMembroId
+      || acharPorNomes(roles, NOMES_CARGO.membro)?.id
+      || acharPorIdRegistrado(roles, ID_CARGO_MEMBRO_REGISTRADO)?.id
+      || null,
     fonte: Object.values(env).some(Boolean) ? 'env+api' : 'api'
   };
   cfg.canalPrimeirosPassosId = cfg.canalCuriososId;
