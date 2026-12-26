@@ -240,25 +240,53 @@ test('caminho completo avança direto: etapa 1 → 2 → formulário 3 → formu
   try {
   perfilInteractions.fichaEmAndamento.set('u-correcoes', {});
   const { capturado, interaction } = payloadFake();
-  const comModal = (inter) => { inter.showModal = async (m) => { capturado.modal = m; }; inter.isModalSubmit = true; return inter; };
+  // Tipos reais do Discord: botão/select/comando têm showModal; envio de
+  // formulário (modal submit) NÃO tem — tentar abrir modal dele quebra
+  // (bug Alex 26/12/2026 13h55).
+  const botao = (inter) => { inter.showModal = async (m) => { capturado.modal = m; }; return inter; };
+  const submit = (inter) => { inter.isModalSubmit = () => true; return inter; };
   // Submit etapa 1 abre a tela de selects da etapa 2 (sem voltar à lista)
-  let inter = comModal(interaction('modal_ficha_perfil_1'));
+  let inter = submit(interaction('modal_ficha_perfil_1'));
   inter.fields = { getTextInputValue: (id) => ({ nome_comum_input: 'Alex', mes_ano_nascimento_input: '05/2001', estado_input: 'SP', pais_input: 'Brasil' }[id] || '') };
   await perfilInteractions.onModalFichaPerfil(inter);
   assert.ok(idsComponentes(capturado.payload).includes('btn_confirmar_etapa2'));
-  // Confirmar etapa 2 abre o formulário da etapa 3 direto
+  // Confirmar etapa 2 (botão) abre o formulário da etapa 3 direto
   perfilInteractions.fichaEmAndamento.set('u-correcoes', { ...perfilInteractions.fichaEmAndamento.get('u-correcoes'), rank_x1: 'Bronze', rank_x2: 'Diamante', input: 'Touch' });
-  await perfilInteractions.onConfirmarEtapa2(comModal(interaction('btn_confirmar_etapa2')));
+  await perfilInteractions.onConfirmarEtapa2(botao(interaction('btn_confirmar_etapa2')));
   assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
-  // Submit etapa 3 abre o formulário da etapa 4 direto
-  inter = comModal(interaction('modal_ficha_perfil_3'));
+  // Submit etapa 3 NÃO abre modal: mostra botão único para a etapa 4
+  inter = submit(interaction('modal_ficha_perfil_3'));
   inter.fields = { getTextInputValue: (id) => ({ nick_principal_input: 'AlXs', bio_input: 'oi', controle_tipo_input: 'Touch 3 dedos' }[id] || '') };
   await perfilInteractions.onModalFichaPerfil(inter);
+  assert.ok(idsComponentes(capturado.payload).includes('btn_etapa_4'));
+  assert.match(capturado.payload.content, /Etapa anterior salva/);
+  // Toque no botão abre o formulário da etapa 4
+  await perfilInteractions.onAbrirEtapaFicha(botao(interaction('btn_etapa_4')));
   assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_4');
   // Submit etapa 4 abre a tela de prints da etapa 5
-  inter = comModal(interaction('modal_ficha_perfil_4'));
+  inter = submit(interaction('modal_ficha_perfil_4'));
   inter.fields = { getTextInputValue: (id) => ({ cla_atual_input: 'Ôlimpia', clas_anteriores_input: '' }[id] || '') };
   await perfilInteractions.onModalFichaPerfil(inter);
   assert.ok(idsComponentes(capturado.payload).includes('btn_print_rank_x2'));
   } finally { PerfilMembro.findOne = findOneOriginal; }
+});
+
+test('regressão bug 26/12 13h55: submit etapa 1 com etapa 2 completa não tenta showModal', async () => {
+  // Caso real do Alex: ranks/controle já salvos, etapa 3 incompleta.
+  // Antes: avancar tentava showModal a partir do modal submit e a
+  // interação falhava ("interaction.showModal is not a function").
+  perfilInteractions.fichaEmAndamento.set('u-correcoes',
+    { rank_x1: 'Bronze', rank_x2: 'Diamante', input: 'Touch' });
+  const { capturado, interaction } = payloadFake();
+  const inter = interaction('modal_ficha_perfil_1');
+  inter.isModalSubmit = () => true; // sem showModal, como no Discord real
+  inter.fields = { getTextInputValue: (id) => ({ nome_comum_input: 'Alex', mes_ano_nascimento_input: '05/2001', estado_input: 'SP', pais_input: 'Brasil' }[id] || '') };
+  await perfilInteractions.onModalFichaPerfil(inter);
+  assert.ok(idsComponentes(capturado.payload).includes('btn_etapa_3'));
+  assert.match(capturado.payload.content, /Preencher|preencher/);
+  // Toque abre o formulário da etapa 3
+  const toque = interaction('btn_etapa_3');
+  toque.showModal = async (m) => { capturado.modal = m; };
+  await perfilInteractions.onAbrirEtapaFicha(toque);
+  assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
 });

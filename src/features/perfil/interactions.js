@@ -241,10 +241,14 @@ function telaEtapa5(dados) {
 
 // Auditoria de fluxo (regra Alex 26/12/2026): entrar numa etapa abre o
 // formulário direto, sem tela intermediária com botão para abrir o
-// formulário. Limite do Discord: modal só abre como resposta a uma
-// interação (botão/select/modal submit) — por isso o toque na etapa é o
-// que abre o modal na hora, e concluir uma etapa já abre a próxima
-// incompleta direto, sem voltar para a lista de etapas.
+// formulário. Limites do Discord: modal só abre como resposta a botão/
+// select/comando — NUNCA a partir do envio de outro modal (modal submit
+// não tem showModal; bug provado 26/12/2026 13h55, etapa 1 com a 2 já
+// completa tentava abrir o modal da 3 e a interação falhava). Por isso:
+// toque na etapa abre o modal na hora; concluir etapa avança direto para
+// a próxima incompleta quando ela é tela/selects, e quando ela é
+// formulário e viemos de um modal submit, a mensagem mutável mostra um
+// único botão "Preencher etapa N" — o toque inevitável que abre o modal.
 function etapaPerfilCompleta(dados, etapa) {
   return [
     Boolean(dados.nome_comum_input || dados.mes_ano_nascimento_input || dados.estado_input || dados.pais_input),
@@ -255,9 +259,26 @@ function etapaPerfilCompleta(dados, etapa) {
   ][etapa - 1];
 }
 
+function telaContinuarEtapa(etapa) {
+  return {
+    content: `✅ Etapa anterior salva. Falta a **${TITULOS_ETAPAS_PERFIL[etapa - 1]}** — toca para preencher:`,
+    embeds: [],
+    components: compactarLinhasComponentes([
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`btn_etapa_${etapa}`).setLabel(`📝 Preencher etapa ${etapa}`).setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
+    ])
+  };
+}
+
 function abrirEtapaPerfil(interaction, etapa, dados) {
   if (etapa === 2) return responderFichaNoPainel(interaction, telaEtapa2(dados));
   if (etapa === 5) return responderFichaNoPainel(interaction, telaEtapa5(dados));
+  // Modal submit não tem showModal no Discord: nunca tentar abrir
+  // formulário a partir do envio de outro formulário.
+  if (typeof interaction.showModal !== 'function') {
+    return responderFichaNoPainel(interaction, telaContinuarEtapa(etapa));
+  }
   const stepIndex = { 1: 0, 3: 2, 4: 3 }[etapa];
   return interaction.showModal(buildFichaModalEtapa(stepIndex, dados));
 }
