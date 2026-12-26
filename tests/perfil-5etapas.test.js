@@ -290,3 +290,59 @@ test('regressão bug 26/12 13h55: submit etapa 1 com etapa 2 completa não tenta
   await perfilInteractions.onAbrirEtapaFicha(toque);
   assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
 });
+
+// Bug 26/12/2026 (Alex): print enviado por DM e Ômot dizia que não enviou.
+// Causa: client sem intent DirectMessages/GuildMessages e sem
+// Partials.Channel — messageCreate nunca disparava para DM.
+test('client pede intents de mensagem e partial de canal (DM chega)', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(require('node:path').join(__dirname, '..', 'src/bot/client.js'), 'utf8');
+  assert.match(src, /GatewayIntentBits\.DirectMessages/);
+  assert.match(src, /GatewayIntentBits\.GuildMessages/);
+  assert.match(src, /Partials\.Channel/);
+});
+
+function msgDM(userId, anexos) {
+  const respostas = [];
+  return {
+    author: { id: userId, bot: false }, guild: null,
+    attachments: new Map(anexos.map((a, i) => [String(i), a])),
+    reply: async (t) => { respostas.push(t); },
+    respostas
+  };
+}
+const img = (url, size = 1000) => ({ url, size, contentType: 'image/png', name: 'print.png' });
+
+test('etapa 5: print x2 por DM confirma, abre janela do x1 e fecha os dois', async () => {
+  const { aoMensagemPerfilPrint, printAguardando, fichaEmAndamento } = require('../src/features/perfil/interactions');
+  fichaEmAndamento.set('u-print', {});
+  printAguardando.set('u-print', { tipo: 'x2', ate: Date.now() + 60000 });
+  const m1 = msgDM('u-print', [img('https://x/x2.png')]);
+  assert.equal(await aoMensagemPerfilPrint(m1), true);
+  assert.match(m1.respostas[0], /Print de rank x2 recebido/);
+  assert.match(m1.respostas[0], /perfil do jogo/);
+  assert.equal(printAguardando.get('u-print').tipo, 'x1');
+  const m2 = msgDM('u-print', [img('https://x/x1.png')]);
+  assert.equal(await aoMensagemPerfilPrint(m2), true);
+  assert.match(m2.respostas[0], /Os dois prints estão guardados/);
+  assert.equal(fichaEmAndamento.get('u-print').print_x2_url, 'https://x/x2.png');
+  assert.equal(fichaEmAndamento.get('u-print').print_x1_url, 'https://x/x1.png');
+  assert.equal(printAguardando.has('u-print'), false);
+});
+
+test('etapa 5: dois anexos juntos, formato errado e janela vencida sem silêncio', async () => {
+  const { aoMensagemPerfilPrint, printAguardando, fichaEmAndamento } = require('../src/features/perfil/interactions');
+  fichaEmAndamento.set('u-print2', {});
+  printAguardando.set('u-print2', { tipo: 'x1', ate: Date.now() + 60000 });
+  const m = msgDM('u-print2', [img('https://x/a.png'), img('https://x/b.png')]);
+  assert.equal(await aoMensagemPerfilPrint(m), true);
+  assert.match(m.respostas[0], /Os dois prints/);
+  printAguardando.set('u-print2', { tipo: 'x1', ate: Date.now() + 60000 });
+  const mFmt = msgDM('u-print2', [{ url: 'https://x/doc.pdf', size: 10, contentType: 'application/pdf', name: 'doc.pdf' }]);
+  assert.equal(await aoMensagemPerfilPrint(mFmt), true);
+  assert.match(mFmt.respostas[0], /não é uma imagem/);
+  printAguardando.set('u-print2', { tipo: 'x1', ate: Date.now() - 1000 });
+  const mVenc = msgDM('u-print2', [img('https://x/c.png')]);
+  assert.equal(await aoMensagemPerfilPrint(mVenc), true);
+  assert.match(mVenc.respostas[0], /janela de 30 minutos.*venceu/);
+});

@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, Collection } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
 const { loadCommands, loadEvents } = require('./loaders');
 const { CallsStore } = require('../features/calls/store');
 const { GatilhosStore } = require('../features/calls/gatilhosStore');
@@ -7,7 +7,18 @@ const campeonatoInteractions = require('../features/campeonato/interactions');
 
 function createBot() {
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]
+    // DirectMessages + GuildMessages: sem elas o Discord NUNCA entrega
+    // messageCreate — prints da etapa 5 e foto da arte por DM chegavam e
+    // o Ômot nem ficava sabendo (bug 26/12/2026, Alex). Partials.Channel
+    // é obrigatório para DM fora do cache. MessageContent (privilegiada)
+    // NÃO é necessária: anexo vem sem ler o texto da mensagem.
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildVoiceStates,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.DirectMessages
+    ],
+    partials: [Partials.Channel]
   });
 
   client.rest.on('rateLimited', (dadosRateLimit) => {

@@ -7,8 +7,8 @@ module.exports = {
   async execute(message) {
     if (message.author.bot) return;
     aoMensagem(message).catch(() => {});
-    if (await aoMensagemPerfilPrint(message).catch(() => false)) return;
-    if (await aoMensagemArte(message).catch(() => false)) return;
+    if (await aoMensagemPerfilPrint(message).catch((e) => { console.error('print perfil DM:', e.message); return false; })) return;
+    if (await aoMensagemArte(message).catch((e) => { console.error('foto arte DM:', e.message); return false; })) return;
 
     const texto = message.content.trim();
     if (!/^!avaliar$/i.test(texto) && !/^\/avaliar$/i.test(texto)) return;

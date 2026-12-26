@@ -224,6 +224,7 @@ function telaEtapa5(dados) {
       `Print das tags de rank nos títulos do jogo (comprova **Rank x2**): ${dados.print_x2_url ? '✅ recebido' : '⏳ falta'}`,
       `Print do perfil do jogo constando o rank (comprova **Rank x1**): ${dados.print_x1_url ? '✅ recebido' : '⏳ falta'}`,
       '',
+      'Toca num botão abaixo: o Ômot te chama no privado e você manda a imagem por lá. Ele confirma na hora cada print recebido e já pede o outro na mesma conversa.',
       'Ao enviar, você consente que os prints sejam vistos só pela organização, no canal privado de conferência, e apagados se você sair pelo bot. Janela de envio: 30 minutos por print, imagem até 8 MB.'
     ].join('\n'),
     embeds: [],
@@ -233,7 +234,7 @@ function telaEtapa5(dados) {
         new ButtonBuilder().setCustomId('btn_print_rank_x1').setLabel('Enviar print x1 (perfil)').setEmoji('📸').setStyle(ButtonStyle.Primary)),
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('Finalizar e Salvar Perfil').setEmoji('💾').setStyle(ButtonStyle.Success))
+        new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel(dados.print_x1_url && dados.print_x2_url ? 'Finalizar e Salvar Perfil' : 'Finalizar (faltam prints)').setEmoji('💾').setStyle(ButtonStyle.Success).setDisabled(!(dados.print_x1_url && dados.print_x2_url)))
     ])
   };
 }
@@ -311,22 +312,68 @@ async function onPedirPrintRank(interaction) {
 }
 
 // Print de rank chega por DM dentro da janela; guarda no rascunho da ficha.
+// Auditoria de fluxo (26/12/2026): confirmação imediata por print, janela
+// seguinte aberta sozinha para o outro print (sem voltar ao hub clicar de
+// novo), dois anexos na mesma mensagem aceitos, erro honesto de formato/
+// tamanho/janela vencida — nunca silêncio.
+function anexoImagem(a) {
+  if (!a) return false;
+  if ((a.contentType || '').startsWith('image/')) return true;
+  return /\.(png|jpe?g|webp|gif)$/i.test(a.name || a.url || '');
+}
+
 async function aoMensagemPerfilPrint(message) {
   if (message.author.bot || message.guild) return false;
   const aguardando = printAguardando.get(message.author.id);
-  if (!aguardando || aguardando.ate < Date.now()) return false;
-  const anexo = message.attachments?.find((a) => (a.contentType || '').startsWith('image/'));
-  if (!anexo) return false;
-  if (anexo.size > 8 * 1024 * 1024) {
-    await message.reply('❌ Print maior que 8 MB. Manda uma imagem menor, por favor.').catch(() => {});
+  if (!aguardando) return false;
+  const anexos = [...(message.attachments?.values?.() || message.attachments || [])];
+  const imagens = anexos.filter(anexoImagem);
+  if (aguardando.ate < Date.now()) {
+    printAguardando.delete(message.author.id);
+    if (imagens.length) {
+      await message.reply('⌛ A janela de 30 minutos desse print venceu e ele **não** foi guardado. Volta no hub, em **Meu Perfil → Editar perfil → etapa 5**, toca em enviar de novo e manda aqui.').catch(() => {});
+      return true;
+    }
+    return false;
+  }
+  if (!imagens.length) {
+    if (anexos.length) {
+      await message.reply('❌ Isso não é uma imagem. Manda o print como imagem (PNG/JPG), por favor — a janela segue aberta.').catch(() => {});
+      return true;
+    }
+    return false;
+  }
+  const grande = imagens.find((a) => a.size > 8 * 1024 * 1024);
+  if (grande && imagens.length === 1) {
+    await message.reply('❌ Print maior que 8 MB. Manda uma imagem menor, por favor — a janela segue aberta.').catch(() => {});
     return true;
   }
+  const validas = imagens.filter((a) => a.size <= 8 * 1024 * 1024);
   const dados = normalizarDadosFicha(fichaEmAndamento.get(message.author.id));
-  dados[`print_${aguardando.tipo}_url`] = anexo.url;
-  dados[`print_${aguardando.tipo}_consentimento`] = new Date().toISOString();
+  const outro = aguardando.tipo === 'x1' ? 'x2' : 'x1';
+  const agora = new Date().toISOString();
+  dados[`print_${aguardando.tipo}_url`] = validas[0].url;
+  dados[`print_${aguardando.tipo}_consentimento`] = agora;
+  let segundo = false;
+  if (validas[1] && !dados[`print_${outro}_url`]) {
+    dados[`print_${outro}_url`] = validas[1].url;
+    dados[`print_${outro}_consentimento`] = agora;
+    segundo = true;
+  }
   fichaEmAndamento.set(message.author.id, dados);
-  printAguardando.delete(message.author.id);
-  await message.reply(`✅ Print de rank ${aguardando.tipo} recebido! Volta no hub, em **Meu Perfil → Editar perfil**, para finalizar.`).catch(() => {});
+  const falta = ['x2', 'x1'].filter((t) => !dados[`print_${t}_url`]);
+  if (!falta.length) {
+    printAguardando.delete(message.author.id);
+    await message.reply(`✅ Print de rank ${aguardando.tipo} recebido${segundo ? ` e o ${outro} também` : ''}! Os dois prints estão guardados. Volta no hub, em **Meu Perfil → Editar perfil**, e toca em **Finalizar e Salvar Perfil**.`).catch(() => {});
+  } else {
+    // Abre a janela do outro print na hora: a pessoa manda aqui mesmo,
+    // sem voltar ao hub para clicar no outro botão.
+    printAguardando.set(message.author.id, { tipo: falta[0], ate: Date.now() + 30 * 60 * 1000 });
+    const qual = falta[0] === 'x2'
+      ? 'o print das **tags de rank nos títulos do jogo** (comprova Rank x2)'
+      : 'o print do **perfil do jogo constando seu rank** (comprova Rank x1)';
+    await message.reply(`✅ Print de rank ${aguardando.tipo} recebido! Agora manda aqui mesmo ${qual}. Janela de 30 minutos aberta.`).catch(() => {});
+  }
   return true;
 }
 
@@ -1096,7 +1143,7 @@ module.exports = {
   onVoltarNicks,
   onIniciarFicha,
   onEditarFicha,
-  aoMensagemPerfilPrint,
+  aoMensagemPerfilPrint, printAguardando,
   telaEtapa2, telaEtapa5, etapaPerfilCompleta, abrirEtapaPerfil, avancarAposEtapa,
   responderFichaNoPainel
 };
