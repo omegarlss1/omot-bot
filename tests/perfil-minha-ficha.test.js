@@ -25,7 +25,7 @@ const FICHA_COMPLETA = {
 };
 
 function mockInteraction({ customId = 'btn_iniciar_ficha', messageFlags = 0 } = {}) {
-  const calls = { reply: [], update: [], channelSend: [] };
+  const calls = { reply: [], update: [], channelSend: [], showModal: [] };
   const interaction = {
     customId,
     user: { id: 'u1', username: 'Alex' },
@@ -40,7 +40,8 @@ function mockInteraction({ customId = 'btn_iniciar_ficha', messageFlags = 0 } = 
     reply: async (p) => { calls.reply.push(p); interaction.replied = true; },
     update: async (p) => { calls.update.push(p); interaction.replied = true; },
     deferReply: async () => { interaction.deferred = true; },
-    editReply: async (p) => { calls.reply.push(p); }
+    editReply: async (p) => { calls.reply.push(p); },
+    showModal: async (m) => { calls.showModal.push(m); }
   };
   return { interaction, calls };
 }
@@ -69,15 +70,13 @@ test('com ficha: Minha Ficha abre a visão do perfil com aba Álbum de Conquista
   assert.equal(calls.channelSend.length, 0);
 });
 
-test('sem ficha: Minha Ficha abre a criação (etapas/selects), sem beco sem saída', async () => {
+test('sem ficha: Minha Ficha abre o formulário da etapa 1 direto, sem tela intermediária', async () => {
   perfilAtual = null;
   const { interaction, calls } = mockInteraction();
   await perfil.onIniciarFicha(interaction);
-  assert.equal(calls.reply.length, 1);
-  assert.equal(calls.reply[0].flags, 64);
-  const ids = customIds(calls.reply[0]);
-  assert.ok(ids.length > 0, 'fluxo de criação tem componentes');
-  assert.ok(!ids.includes('btn_aba_perfil_mural_u1'), 'sem ficha não mostra abas');
+  assert.equal(calls.showModal.length, 1);
+  assert.equal(calls.showModal[0].data.custom_id, 'modal_ficha_perfil_1');
+  assert.equal(calls.reply.length, 0);
 });
 
 test('editar a partir da visão: btn_editar_ficha abre as etapas com voltar ao perfil', async () => {

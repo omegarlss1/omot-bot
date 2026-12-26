@@ -80,17 +80,16 @@ test('(a) clique público em Minha Ficha responde efêmero e não cria mensagem 
   const { interaction, calls } = mockInteraction({ messageFlags: 0 });
   const legado = { id: 'func1', edit: async () => { calls.messageEdit.push(1); } };
   await perfil.onIniciarFicha(interaction, legado); // 2º parâmetro legado é ignorado
-  assert.equal(calls.reply.length, 1);
-  assert.equal(calls.reply[0].flags, 64);
+  assert.equal(calls.showModal.length, 1, 'sem perfil abre o formulário da etapa 1 direto');
+  assert.equal(calls.reply.length, 0);
   assert.equal(calls.update.length, 0);
   assertNaoVazou(calls);
 });
 
-test('(a2) /ficha (slash, sem mensagem) responde efêmero', async () => {
+test('(a2) /ficha (slash, sem mensagem) sem perfil abre formulário direto', async () => {
   const { interaction, calls } = mockInteraction({ tipo: 'slash', messageFlags: null, customId: undefined });
   await perfil.onIniciarFicha(interaction);
-  assert.equal(calls.reply.length, 1);
-  assert.equal(calls.reply[0].flags, 64);
+  assert.equal(calls.showModal.length, 1);
   assertNaoVazou(calls);
 });
 
@@ -190,8 +189,12 @@ test('botões antigos hub_btn_* respondem efêmero sem deferUpdate', async () =>
   for (const rota of ['editar_ficha', 'ver_meu_perfil', 'ver_outros_perfis', 'avaliar_75']) {
     const { interaction, calls } = mockInteraction({ messageFlags: 0, customId: `hub_btn_${rota}` });
     await hub.processarBotaoHub(interaction, rota);
-    assert.equal(calls.reply.length, 1, rota);
-    assert.equal(calls.reply[0].flags, 64, rota);
+    if (rota === 'editar_ficha') {
+      assert.equal(calls.showModal.length, 1, rota); // sem perfil: formulário direto
+    } else {
+      assert.equal(calls.reply.length, 1, rota);
+      assert.equal(calls.reply[0].flags, 64, rota);
+    }
     assert.equal(calls.update.length, 0, rota);
     assertNaoVazou(calls);
   }

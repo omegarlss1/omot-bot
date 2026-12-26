@@ -186,6 +186,11 @@ async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
   const perfilSalvo = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean();
   const dadosSalvos = prepararDadosFichaSalva(perfilSalvo);
   fichaEmAndamento.set(interaction.user.id, dadosSalvos);
+  // Quem ainda não tem perfil não passa pela lista de etapas: abre o
+  // formulário da etapa 1 direto (auditoria de fluxo 26/12/2026).
+  if (!perfilSalvo || !perfilSalvo.nick_principal) {
+    return interaction.showModal(buildFichaModalEtapa(0, dadosSalvos));
+  }
   let componentes = buildFichaNavegacao(dadosSalvos);
   if (perfilSalvo && perfilSalvo.nick_principal) componentes = [...componentes, rowVoltarAoPerfil()];
   return responderFichaNoPainel(interaction, {
@@ -212,19 +217,6 @@ function telaEtapa2(dados) {
   };
 }
 
-function telaEtapa3(dados) {
-  // Etapa 3: Nick principal + Bio + Especificar controle (modal).
-  return {
-    content: `**${TITULOS_ETAPAS_PERFIL[2]}**\nNick principal: **${dados.nick_principal_input || '—'}**\nBio: ${dados.bio_input || '—'}\nEspecificar controle: ${dados.controle_tipo_input || '—'}`,
-    embeds: [],
-    components: compactarLinhasComponentes([
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('btn_perfil_bio').setLabel('Nick / Bio / Especificar controle').setEmoji('✏️').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
-    ])
-  };
-}
-
 function telaEtapa5(dados) {
   return {
     content: [
@@ -244,6 +236,43 @@ function telaEtapa5(dados) {
         new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('Finalizar e Salvar Perfil').setEmoji('💾').setStyle(ButtonStyle.Success))
     ])
   };
+}
+
+
+// Auditoria de fluxo (regra Alex 26/12/2026): entrar numa etapa abre o
+// formulário direto, sem tela intermediária com botão para abrir o
+// formulário. Limite do Discord: modal só abre como resposta a uma
+// interação (botão/select/modal submit) — por isso o toque na etapa é o
+// que abre o modal na hora, e concluir uma etapa já abre a próxima
+// incompleta direto, sem voltar para a lista de etapas.
+function etapaPerfilCompleta(dados, etapa) {
+  return [
+    Boolean(dados.nome_comum_input || dados.mes_ano_nascimento_input || dados.estado_input || dados.pais_input),
+    Boolean(dados.rank_x1 && dados.rank_x2 && dados.input),
+    Boolean(dados.nick_principal_input),
+    Boolean(dados.cla_atual_input || dados.clas_anteriores_input),
+    Boolean(dados.print_x1_url && dados.print_x2_url)
+  ][etapa - 1];
+}
+
+function abrirEtapaPerfil(interaction, etapa, dados) {
+  if (etapa === 2) return responderFichaNoPainel(interaction, telaEtapa2(dados));
+  if (etapa === 5) return responderFichaNoPainel(interaction, telaEtapa5(dados));
+  const stepIndex = { 1: 0, 3: 2, 4: 3 }[etapa];
+  return interaction.showModal(buildFichaModalEtapa(stepIndex, dados));
+}
+
+// Depois de concluir uma etapa: abre direto a próxima incompleta (na
+// ordem, a partir da seguinte). Se não falta nenhuma, volta para a
+// lista de etapas para revisar/finalizar.
+function avancarAposEtapa(interaction, etapaConcluida, dados, mensagem) {
+  for (let etapa = etapaConcluida + 1; etapa <= 5; etapa += 1) {
+    if (!etapaPerfilCompleta(dados, etapa)) return abrirEtapaPerfil(interaction, etapa, dados);
+  }
+  return responderFichaNoPainel(interaction, {
+    content: mensagem || '✅ Etapas preenchidas. Revise ou toque em **Finalizar e Salvar Perfil**:',
+    embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(dados))
+  });
 }
 
 async function onPedirPrintRank(interaction) {
@@ -303,10 +332,8 @@ async function onConfirmarEtapa2(interaction) {
   if (!dados.rank_x1 || !dados.rank_x2 || !dados.input) {
     return responderFichaNoPainel(interaction, telaEtapa2(dados));
   }
-  return responderFichaNoPainel(interaction, {
-    content: `✅ **${TITULOS_ETAPAS_PERFIL[1]}** confirmado: Rank x1 **${dados.rank_x1}**, Rank x2 **${dados.rank_x2}**, Controle **${dados.input}**. Continue nas etapas:`,
-    embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(dados))
-  });
+  return avancarAposEtapa(interaction, 2, dados,
+    `✅ **${TITULOS_ETAPAS_PERFIL[1]}** confirmado: Rank x1 **${dados.rank_x1}**, Rank x2 **${dados.rank_x2}**, Controle **${dados.input}**. Revise ou finalize:`);
 }
 
 async function onAbrirEtapaFicha(interaction) {
@@ -314,11 +341,7 @@ async function onAbrirEtapaFicha(interaction) {
   if (!match) return;
   const etapa = Number(match[1]);
   const dados = normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id));
-  if (etapa === 2) return responderFichaNoPainel(interaction, telaEtapa2(dados));
-  if (etapa === 3) return responderFichaNoPainel(interaction, telaEtapa3(dados));
-  if (etapa === 5) return responderFichaNoPainel(interaction, telaEtapa5(dados));
-  const stepIndex = etapa === 4 ? 3 : 0;
-  return interaction.showModal(buildFichaModalEtapa(stepIndex, dados));
+  return abrirEtapaPerfil(interaction, etapa, dados);
 }
 
 async function onModalFichaPerfil(interaction) {
@@ -341,17 +364,13 @@ async function onModalFichaPerfil(interaction) {
     return responderFichaNoPainel(interaction, {
       content: validacaoEtapa.mensagem,
       embeds: [],
-      components: [criarBotaoCorrecao(campoComErro)]
+      components: compactarLinhasComponentes([criarBotaoCorrecao(campoComErro),
+        new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))])
     });
   }
 
   fichaEmAndamento.set(interaction.user.id, dadosExistentes);
-  const titulosEtapas = TITULOS_ETAPAS_PERFIL;
-  return responderFichaNoPainel(interaction, {
-    content: `✅ Dados salvos da etapa **${titulosEtapas[etapaAtual] || `Etapa ${etapaAtual + 1}`}**!\nContinue ou clique em **Finalizar e Salvar Perfil**:`,
-    embeds: [],
-    components: compactarLinhasComponentes(buildFichaNavegacao(dadosExistentes))
-  });
+  return avancarAposEtapa(interaction, etapaAtual + 1, dadosExistentes);
 }
 
 async function onSalvarConcluirFicha(interaction) {
@@ -362,13 +381,7 @@ async function onSalvarConcluirFicha(interaction) {
   const picoRank = normalizarOpcaoPermitida(dados.pico_rank, VALORES_RANK_PERMITIDOS); // legado, fora das 5 etapas
   const nickPrincipal = String(dados.nick_principal_input || dados.nick_principal || '').trim();
 
-  if (!input || !rankX1 || !rankX2) {
-    return responderFichaNoPainel(interaction, {
-      content: '❌ Faltam Rank x1, Rank x2 ou Controle (etapa 2). Continue nas etapas:',
-      embeds: [],
-      components: compactarLinhasComponentes(buildFichaNavegacao(dados))
-    });
-  }
+  if (!input || !rankX1 || !rankX2) return abrirEtapaPerfil(interaction, 2, dados);
   if (!dados.print_x1_url || !dados.print_x2_url) {
     return responderFichaNoPainel(interaction, {
       content: '❌ Faltam os prints de comprovação de rank da etapa 5 (tags x2 e perfil do jogo x1):',
@@ -377,11 +390,7 @@ async function onSalvarConcluirFicha(interaction) {
     });
   }
   if (!nickPrincipal || nickPrincipal.length < 3 || nickPrincipal.length > 20 || !NICK_PATTERN.test(nickPrincipal)) {
-    return responderFichaNoPainel(interaction, {
-      content: '❌ O **Nick Principal** é obrigatório e precisa ter de 3 a 20 caracteres. Preencha na etapa 3:',
-      embeds: [],
-      components: compactarLinhasComponentes(buildFichaNavegacao(dados))
-    });
+    return abrirEtapaPerfil(interaction, 3, dados);
   }
 
   const existente = await PerfilMembro.findOne({ nick_principal: { $regex: `^${escapeRegex(nickPrincipal)}$`, $options: 'i' }, userId: { $ne: interaction.user.id } }).select('_id').lean();
@@ -1062,11 +1071,11 @@ module.exports = {
   onVerPerfil,
   onAbrirSelecionarPerfil,
   onSelectVerPerfil: onSelectUserPerfil,
-  onSelectFichaOpcao, onConfirmarEtapa2, onModalAdicionarNickSec, fichaEmAndamento,
+  onSelectFichaOpcao, onConfirmarEtapa2, onModalAdicionarNickSec, onAbrirEtapaFicha, onModalFichaPerfil, fichaEmAndamento,
   onVoltarNicks,
   onIniciarFicha,
   onEditarFicha,
   aoMensagemPerfilPrint,
-  telaEtapa2, telaEtapa3, telaEtapa5,
+  telaEtapa2, telaEtapa5, etapaPerfilCompleta, abrirEtapaPerfil, avancarAposEtapa,
   responderFichaNoPainel
 };

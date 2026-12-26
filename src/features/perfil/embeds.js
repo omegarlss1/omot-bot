@@ -322,7 +322,8 @@ function buildNicksSecundariosView(dados = {}) {
 
   const botoes = [
     new ButtonBuilder().setCustomId('btn_add_nick_sec').setLabel('+ Adicionar nick secundário').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('✅ Confirmar e finalizar').setStyle(ButtonStyle.Success)
+    new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('✅ Confirmar e finalizar').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary)
   ];
 
   if (secundarios.length > 0) {

@@ -192,9 +192,11 @@ test('correção 1+2: etapa 2 = Rank x1/x2 + Controle, select não navega, Confi
   const confirmar2 = capturado.payload.components.flatMap((r) => r.components)
     .find((c) => c.data.custom_id === 'btn_confirmar_etapa2');
   assert.equal(confirmar2.data.disabled, false);
-  await perfilInteractions.onConfirmarEtapa2(interaction('btn_confirmar_etapa2'));
-  assert.ok(idsComponentes(capturado.payload).includes('btn_etapa_3'));
-  assert.match(capturado.payload.content, /confirmado/);
+  const interConfirmar = interaction('btn_confirmar_etapa2');
+  interConfirmar.showModal = async (m) => { capturado.modal = m; };
+  await perfilInteractions.onConfirmarEtapa2(interConfirmar);
+  // Confirmar abre o formulário da etapa 3 direto, sem voltar à lista
+  assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
 });
 
 test('correção 3: nick preserva caixa como digitado (principal e secundário)', async () => {
@@ -216,4 +218,47 @@ test('correção 4: nicks secundários confirma/finaliza, sem próxima etapa fan
   assert.ok(!labelsComponentes(view).some((l) => /próxima etapa|Continuar para etapa/i.test(l)));
   assert.ok(labelsComponentes(view).some((l) => /Confirmar e finalizar/.test(l)));
   assert.ok(idsComponentes(view).includes('btn_salvar_concluir_ficha'));
+});
+
+// ─── Auditoria de fluxo (regra Alex 26/12/2026): sem tela intermediária ────
+test('etapa 3 abre o formulário direto, sem tela intermediária', async () => {
+  perfilInteractions.fichaEmAndamento.set('u-correcoes', { nick_principal_input: 'AlXs' });
+  const { capturado, interaction } = payloadFake();
+  const inter = interaction('btn_etapa_3');
+  inter.showModal = async (modal) => { capturado.modal = modal; };
+  await perfilInteractions.onAbrirEtapaFicha(inter);
+  assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
+  assert.equal(capturado.payload, undefined); // nenhuma tela intermediária
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/features/perfil/interactions.js'), 'utf8');
+  assert.ok(!src.includes('telaEtapa3'));
+});
+
+test('caminho completo avança direto: etapa 1 → 2 → formulário 3 → formulário 4 → prints 5', async () => {
+  const PerfilMembro = require('../src/db/models/perfilMembro');
+  const findOneOriginal = PerfilMembro.findOne;
+  PerfilMembro.findOne = () => ({ select: () => ({ lean: async () => null }) });
+  try {
+  perfilInteractions.fichaEmAndamento.set('u-correcoes', {});
+  const { capturado, interaction } = payloadFake();
+  const comModal = (inter) => { inter.showModal = async (m) => { capturado.modal = m; }; inter.isModalSubmit = true; return inter; };
+  // Submit etapa 1 abre a tela de selects da etapa 2 (sem voltar à lista)
+  let inter = comModal(interaction('modal_ficha_perfil_1'));
+  inter.fields = { getTextInputValue: (id) => ({ nome_comum_input: 'Alex', mes_ano_nascimento_input: '05/2001', estado_input: 'SP', pais_input: 'Brasil' }[id] || '') };
+  await perfilInteractions.onModalFichaPerfil(inter);
+  assert.ok(idsComponentes(capturado.payload).includes('btn_confirmar_etapa2'));
+  // Confirmar etapa 2 abre o formulário da etapa 3 direto
+  perfilInteractions.fichaEmAndamento.set('u-correcoes', { ...perfilInteractions.fichaEmAndamento.get('u-correcoes'), rank_x1: 'Bronze', rank_x2: 'Diamante', input: 'Touch' });
+  await perfilInteractions.onConfirmarEtapa2(comModal(interaction('btn_confirmar_etapa2')));
+  assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_3');
+  // Submit etapa 3 abre o formulário da etapa 4 direto
+  inter = comModal(interaction('modal_ficha_perfil_3'));
+  inter.fields = { getTextInputValue: (id) => ({ nick_principal_input: 'AlXs', bio_input: 'oi', controle_tipo_input: 'Touch 3 dedos' }[id] || '') };
+  await perfilInteractions.onModalFichaPerfil(inter);
+  assert.equal(capturado.modal.data.custom_id, 'modal_ficha_perfil_4');
+  // Submit etapa 4 abre a tela de prints da etapa 5
+  inter = comModal(interaction('modal_ficha_perfil_4'));
+  inter.fields = { getTextInputValue: (id) => ({ cla_atual_input: 'Ôlimpia', clas_anteriores_input: '' }[id] || '') };
+  await perfilInteractions.onModalFichaPerfil(inter);
+  assert.ok(idsComponentes(capturado.payload).includes('btn_print_rank_x2'));
+  } finally { PerfilMembro.findOne = findOneOriginal; }
 });
