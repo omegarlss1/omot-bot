@@ -67,7 +67,14 @@ function hashDadosArte(rascunho, perfil) {
 // Aplica uma resposta e salva na hora (rascunho nunca se perde).
 // Editar depois de aprovar invalida a aprovação e volta para a prévia.
 function aplicarResposta(rascunho, patch, agora = new Date()) {
-  rascunho.respostas = { ...(rascunho.respostas || {}), ...patch };
+  // Campo a campo, nunca reatribuir `respostas` espalhado: num documento
+  // Mongoose o spread perde o subobjeto fotoAjuste e o save quebra com
+  // Cast to Object failed for value "undefined" (bug 25/12/2026 18h58,
+  // botão de idade). Atribuir cada chave preserva os demais caminhos.
+  if (!rascunho.respostas) rascunho.respostas = {};
+  for (const [chave, valor] of Object.entries(patch || {})) {
+    rascunho.respostas[chave] = valor;
+  }
   rascunho.ultimaRespostaEm = agora;
   if (rascunho.estado === 'publicada') return rascunho;
   const estavaAprovada = rascunho.estado === 'aprovada-na-fila';

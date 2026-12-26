@@ -424,7 +424,10 @@ function register(registry) {
     // mantendo respostas; editar qualquer uma invalida a aprovação.
     if (r.estado === 'aprovada-na-fila' || r.estado === 'precisa-correcao') {
       r.estado = 'aguardando-dados';
-      r.respostas = { ...(r.respostas || {}), exibirIdade: null };
+      // Campo direto: reatribuir respostas espalhado perde fotoAjuste
+      // no Mongoose e quebra o save (bug 25/12/2026 18h58).
+      if (!r.respostas) r.respostas = {};
+      r.respostas.exibirIdade = null;
     }
   }));
   registry.button('arte_correcao', (i) => comRascunho(i, (r) => svc.pedirCorrecao(r, 'correção pedida pelo membro')));

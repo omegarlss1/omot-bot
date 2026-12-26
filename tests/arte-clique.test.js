@@ -155,3 +155,32 @@ test('perfil pendurado não trava a abertura (dados do membro com perfil)', asyn
   assert.match(payload.content, /Minha arte de membro/);
   _definirTimeoutsParaTeste({ banco: 6000, abrir: 15000, resposta: 10000 });
 });
+
+test('idade sim com documento Mongoose real: salva e abre a tela de foto (bug 25/12 18h58)', async () => {
+  // Regressão: aplicarResposta reatribuía `respostas` espalhado e o
+  // Mongoose perdia fotoAjuste — save quebrava com Cast to Object
+  // failed for value "undefined". Documento real + validate no lugar
+  // do save prova o caminho idade -> salvar -> próxima tela.
+  const ordem = [];
+  const doc = new ArteMembro({ guildId: 'g1', userId: 'u1', estado: 'aguardando-dados' });
+  let salvou = false;
+  doc.save = async function () { await this.validate(); salvou = true; return this; };
+  ArteMembro.findOne = async () => doc;
+  PerfilMembro.findOne = () => ({ lean: async () => ({ nick_principal: 'ALXSO', idade: 25, estado: 'SP', pais: 'Brasil' }) });
+  const registry = new InteractionRegistry();
+  register(registry);
+  const i = interacaoHub(ordem);
+  i.customId = 'arte_idade_sim';
+  i.message = { flags: { bitfield: 64 } }; // tela efêmera da arte
+  let payload;
+  i.editReply = async (p) => { ordem.push('editReply'); payload = p; };
+  assert.equal(await registry.dispatch(i), true);
+  assert.equal(salvou, true);
+  assert.equal(doc.respostas.exibirIdade, true);
+  assert.equal(doc.respostas.idadeNaArte, 25);
+  assert.deepEqual(
+    { zoom: doc.respostas.fotoAjuste.zoom, x: doc.respostas.fotoAjuste.x, y: doc.respostas.fotoAjuste.y },
+    { zoom: 1, x: 0, y: 0 });
+  assert.equal(doc.estado, 'aguardando-foto');
+  assert.match(payload.content, /Como sua imagem entra na arte/);
+});
