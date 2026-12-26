@@ -373,8 +373,8 @@ function buildFichaSelects(dados = {}) {
 function buildFichaNavegacao(dados = {}) {
   const feita = [
     Boolean(dados.nome_comum_input || dados.mes_ano_nascimento_input || dados.estado_input || dados.pais_input),
-    Boolean(dados.nick_principal_input && dados.rank_x1 && dados.rank_x2),
-    Boolean(dados.input),
+    Boolean(dados.rank_x1 && dados.rank_x2 && dados.input),
+    Boolean(dados.nick_principal_input),
     Boolean(dados.cla_atual_input || dados.clas_anteriores_input),
     Boolean(dados.print_x1_url && dados.print_x2_url)
   ];
@@ -427,19 +427,6 @@ function criarModalCorrecao(campoId, dados) {
     .addComponents(new ActionRowBuilder().addComponents(input));
 }
 
-function criarBotaoContinuarFicha(etapa) {
-  const titulosEtapas = TITULOS_ETAPAS_PERFIL;
-  const proximaEtapa = etapa + 1;
-  const label = titulosEtapas[proximaEtapa] || `Abrir etapa ${proximaEtapa + 1}/5`;
-
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`btn_etapa_${proximaEtapa + 1}`)
-      .setLabel(label.slice(0, 80))
-      .setStyle(ButtonStyle.Primary)
-  );
-}
-
 module.exports = {
   compactarLinhasComponentes,
   buildAdminButtons,
@@ -454,6 +441,5 @@ module.exports = {
   buildFichaSelects,
   buildFichaNavegacao,
   criarBotaoCorrecao,
-  criarModalCorrecao,
-  criarBotaoContinuarFicha
+  criarModalCorrecao
 };

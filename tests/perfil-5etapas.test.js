@@ -19,7 +19,7 @@ test('5 etapas na ordem de Alex, País abaixo de Estado, Clã com til', () => {
   assert.deepEqual(e1, ['nome_comum_input', 'mes_ano_nascimento_input', 'estado_input', 'pais_input']);
   assert.match(FICHA_MODAL_STEPS[3][0].label, /Clã atual/);
   assert.match(FICHA_MODAL_STEPS[3][1].label, /Clãs anteriores/);
-  assert.match(FICHA_MODAL_STEPS[2][1].placeholder, /Touch 3 dedos, Teclado \+ Controle/);
+  assert.match(FICHA_MODAL_STEPS[2][2].placeholder, /Touch 3 dedos, Teclado \+ Controle/);
   const nav = buildFichaNavegacao({});
   const labels = nav.flatMap((r) => r.components.map((c) => c.data.label));
   for (const t of TITULOS_ETAPAS_PERFIL) assert.ok(labels.includes(t), t);
@@ -145,4 +145,75 @@ test('saída LGPD apaga mês/ano, prints e conferência', async () => {
   assert.equal(set.mesNascimento, null);
   assert.equal(set.printsRank.x1.url, null);
   assert.equal(set.conferenciaPerfil.estado, null);
+});
+
+// ─── Correções Alex 26/12/2026 (teste real do Meu Perfil) ───────────────────
+const perfilInteractions = require('../src/features/perfil/interactions');
+const { buildNicksSecundariosView } = require('../src/features/perfil/embeds');
+
+function payloadFake() {
+  const capturado = {};
+  return {
+    capturado,
+    interaction: (customId, values) => ({
+      customId, values, user: { id: 'u-correcoes' }, guildId: 'g1',
+      reply: async (payload) => { capturado.payload = payload; },
+      update: async (payload) => { capturado.payload = payload; },
+      deferReply: async () => {}, deferUpdate: async () => {},
+      editReply: async (payload) => { capturado.payload = payload; },
+      replied: false, deferred: false
+    })
+  };
+}
+function idsComponentes(payload) {
+  return (payload.components || []).flatMap((r) => r.components.map((c) => c.data.custom_id));
+}
+function labelsComponentes(payload) {
+  return (payload.components || []).flatMap((r) => r.components.map((c) => c.data.label).filter(Boolean));
+}
+
+test('correção 1+2: etapa 2 = Rank x1/x2 + Controle, select não navega, Confirmar avança', async () => {
+  assert.match(TITULOS_ETAPAS_PERFIL[1], /Rank x1 \/ Rank x2 \/ Controle/);
+  assert.match(TITULOS_ETAPAS_PERFIL[2], /Nick \/ Bio \/ Especificar controle/);
+  assert.deepEqual(FICHA_MODAL_STEPS[1], []);
+  assert.deepEqual(FICHA_MODAL_STEPS[2].map((c) => c.id),
+    ['nick_principal_input', 'bio_input', 'controle_tipo_input']);
+  perfilInteractions.fichaEmAndamento.set('u-correcoes', {});
+  const { capturado, interaction } = payloadFake();
+  await perfilInteractions.onSelectFichaOpcao(interaction('select_ficha_rank_x1', ['Bronze']));
+  // Continua na etapa 2, com os 3 selects e Confirmar (desabilitado: falta x2/controle)
+  assert.deepEqual(idsComponentes(capturado.payload).slice(0, 3),
+    ['select_ficha_rank_x1', 'select_ficha_rank_x2', 'select_ficha_input']);
+  const confirmar = capturado.payload.components.flatMap((r) => r.components)
+    .find((c) => c.data.custom_id === 'btn_confirmar_etapa2');
+  assert.ok(confirmar && confirmar.data.disabled);
+  await perfilInteractions.onSelectFichaOpcao(interaction('select_ficha_rank_x2', ['Diamante']));
+  await perfilInteractions.onSelectFichaOpcao(interaction('select_ficha_input', ['Touch']));
+  const confirmar2 = capturado.payload.components.flatMap((r) => r.components)
+    .find((c) => c.data.custom_id === 'btn_confirmar_etapa2');
+  assert.equal(confirmar2.data.disabled, false);
+  await perfilInteractions.onConfirmarEtapa2(interaction('btn_confirmar_etapa2'));
+  assert.ok(idsComponentes(capturado.payload).includes('btn_etapa_3'));
+  assert.match(capturado.payload.content, /confirmado/);
+});
+
+test('correção 3: nick preserva caixa como digitado (principal e secundário)', async () => {
+  const modal = buildFichaModalEtapa(2, { nick_principal_input: 'AlXs' });
+  const campoNick = modal.components[0].components[0];
+  assert.equal(campoNick.data.value, 'AlXs');
+  perfilInteractions.fichaEmAndamento.set('u-correcoes', { nick_principal_input: 'AlXs', nicks_secundarios: [] });
+  const { capturado, interaction } = payloadFake();
+  const inter = interaction('modal_add_nick_sec');
+  inter.fields = { getTextInputValue: () => 'OmOtZiN' };
+  await perfilInteractions.onModalAdicionarNickSec(inter);
+  assert.deepEqual(perfilInteractions.fichaEmAndamento.get('u-correcoes').nicks_secundarios, ['OmOtZiN']);
+  assert.match(capturado.payload.embeds[0].data.description, /AlXs/);
+  assert.match(capturado.payload.embeds[0].data.description, /OmOtZiN/);
+});
+
+test('correção 4: nicks secundários confirma/finaliza, sem próxima etapa fantasma', () => {
+  const view = buildNicksSecundariosView({ nick_principal_input: 'AlXs', nicks_secundarios: [] });
+  assert.ok(!labelsComponentes(view).some((l) => /próxima etapa|Continuar para etapa/i.test(l)));
+  assert.ok(labelsComponentes(view).some((l) => /Confirmar e finalizar/.test(l)));
+  assert.ok(idsComponentes(view).includes('btn_salvar_concluir_ficha'));
 });

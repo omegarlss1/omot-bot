@@ -19,8 +19,8 @@ const OBRIGATORIOS = ['input', 'rank_x1', 'rank_x2'];
 const VALORES_RANK_STAFF = [...VALORES_RANK_PERMITIDOS, 'Ômega Champion'];
 const TITULOS_ETAPAS_PERFIL = [
   '1. Nome / Mês-Ano / Estado / País',
-  '2. Nick / Rank x1 / Rank x2',
-  '3. Bio / Controle',
+  '2. Rank x1 / Rank x2 / Controle',
+  '3. Nick / Bio / Especificar controle',
   '4. Clã atual / Clãs anteriores',
   '5. Prints de comprovação de rank'
 ];
@@ -33,10 +33,11 @@ const FICHA_MODAL_STEPS = [
     { id: 'estado_input', label: 'Estado', style: TextInputStyle.Short, required: false },
     { id: 'pais_input', label: 'País', style: TextInputStyle.Short, required: false }
   ],
+  // Etapa 2 é tela de selects (Rank x1, Rank x2, Controle) com botão
+  // Confirmar — sem campos de modal. Correção Alex 26/12/2026.
+  [],
   [
-    { id: 'nick_principal_input', label: 'Nick principal', style: TextInputStyle.Short, required: true, placeholder: 'Ex: Omotzin' }
-  ],
-  [
+    { id: 'nick_principal_input', label: 'Nick principal', style: TextInputStyle.Short, required: true, placeholder: 'Ex: Omotzin' },
     { id: 'bio_input', label: 'Bio — sem telefone/endereço', style: TextInputStyle.Paragraph, required: false },
     { id: 'controle_tipo_input', label: 'Especificar controle', style: TextInputStyle.Short, required: false, placeholder: 'Ex: Touch 3 dedos, Teclado + Controle' }
   ],

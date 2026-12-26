@@ -63,8 +63,7 @@ const {
   buildFichaSelects,
   buildFichaNavegacao,
   criarBotaoCorrecao,
-  criarModalCorrecao,
-  criarBotaoContinuarFicha
+  criarModalCorrecao
 } = require('./modals');
 
 const fichaEmAndamento = new Map();
@@ -196,28 +195,31 @@ async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
 }
 
 function telaEtapa2(dados) {
-  const selects = buildFichaSelects(dados).slice(1); // rank x1, rank x2
+  // Etapa 2 (correção Alex 26/12/2026): Rank x1 + Rank x2 + seleção de
+  // Controle na mesma tela. Select NÃO navega: só o botão Confirmar
+  // volta/avança, depois de escolher os três.
+  const selects = buildFichaSelects(dados); // [controle, rank x1, rank x2]
+  const completo = Boolean(dados.rank_x1 && dados.rank_x2 && dados.input);
   return {
-    content: `**${TITULOS_ETAPAS_PERFIL[1]}**\nNick principal: **${dados.nick_principal_input || '—'}**\nSelecione os ranks e confira o nick:`,
+    content: `**${TITULOS_ETAPAS_PERFIL[1]}**\nRank x1: **${dados.rank_x1 || '—'}** · Rank x2: **${dados.rank_x2 || '—'}** · Controle: **${dados.input || '—'}**\nEscolha os três e toque em **Confirmar**:`,
     embeds: [],
     components: compactarLinhasComponentes([
-      ...selects,
+      selects[1], selects[2], selects[0],
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('btn_perfil_nick').setLabel('Nick principal').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_confirmar_etapa2').setLabel('✅ Confirmar').setStyle(ButtonStyle.Success).setDisabled(!completo),
         new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
     ])
   };
 }
 
 function telaEtapa3(dados) {
-  const selects = buildFichaSelects(dados).slice(0, 1); // controle
+  // Etapa 3: Nick principal + Bio + Especificar controle (modal).
   return {
-    content: `**${TITULOS_ETAPAS_PERFIL[2]}**\nBio: ${dados.bio_input || '—'}\nControle: **${dados.input || '—'}**${dados.controle_tipo_input ? ` (${dados.controle_tipo_input})` : ''}`,
+    content: `**${TITULOS_ETAPAS_PERFIL[2]}**\nNick principal: **${dados.nick_principal_input || '—'}**\nBio: ${dados.bio_input || '—'}\nEspecificar controle: ${dados.controle_tipo_input || '—'}`,
     embeds: [],
     components: compactarLinhasComponentes([
-      ...selects,
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('btn_perfil_bio').setLabel('Bio / Especificar controle').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_perfil_bio').setLabel('Nick / Bio / Especificar controle').setEmoji('✏️').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
     ])
   };
@@ -291,9 +293,19 @@ async function onSelectFichaOpcao(interaction) {
   const prev = fichaEmAndamento.get(userId) || {};
   const novo = { ...prev, [chave]: valor };
   fichaEmAndamento.set(userId, novo);
+  // Select não navega (correção Alex 26/12/2026): fica na etapa 2 até
+  // escolher Rank x1, Rank x2 e Controle e tocar em Confirmar.
+  return responderFichaNoPainel(interaction, telaEtapa2(normalizarDadosFicha(novo)));
+}
+
+async function onConfirmarEtapa2(interaction) {
+  const dados = normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id));
+  if (!dados.rank_x1 || !dados.rank_x2 || !dados.input) {
+    return responderFichaNoPainel(interaction, telaEtapa2(dados));
+  }
   return responderFichaNoPainel(interaction, {
-    content: `✅ Opção salva: **${valor}**. Continue nas etapas:`,
-    embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(novo))
+    content: `✅ **${TITULOS_ETAPAS_PERFIL[1]}** confirmado: Rank x1 **${dados.rank_x1}**, Rank x2 **${dados.rank_x2}**, Controle **${dados.input}**. Continue nas etapas:`,
+    embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(dados))
   });
 }
 
@@ -352,7 +364,7 @@ async function onSalvarConcluirFicha(interaction) {
 
   if (!input || !rankX1 || !rankX2) {
     return responderFichaNoPainel(interaction, {
-      content: '❌ Faltam Rank x1, Rank x2 (etapa 2) ou Controle (etapa 3). Continue nas etapas:',
+      content: '❌ Faltam Rank x1, Rank x2 ou Controle (etapa 2). Continue nas etapas:',
       embeds: [],
       components: compactarLinhasComponentes(buildFichaNavegacao(dados))
     });
@@ -366,7 +378,7 @@ async function onSalvarConcluirFicha(interaction) {
   }
   if (!nickPrincipal || nickPrincipal.length < 3 || nickPrincipal.length > 20 || !NICK_PATTERN.test(nickPrincipal)) {
     return responderFichaNoPainel(interaction, {
-      content: '❌ O **Nick Principal** é obrigatório e precisa ter de 3 a 20 caracteres. Preencha na etapa 2:',
+      content: '❌ O **Nick Principal** é obrigatório e precisa ter de 3 a 20 caracteres. Preencha na etapa 3:',
       embeds: [],
       components: compactarLinhasComponentes(buildFichaNavegacao(dados))
     });
@@ -396,7 +408,7 @@ async function onSalvarConcluirFicha(interaction) {
   const controleTipo = sanitizeTextoLivre(dados.controle_tipo_input, { maxLength: 100 });
   const tiktok = sanitizeTextoLivre(dados.tiktok_input, { maxLength: 60 });
   const instagram = sanitizeTextoLivre(dados.instagram_input, { maxLength: 60 });
-  const nicksSecundarios = [...new Set((Array.isArray(dados.nicks_secundarios) ? dados.nicks_secundarios : []).map((n) => String(n).trim()).filter((n) => n && n.toLowerCase() !== nickPrincipal.toLowerCase()))];
+  const nicksSecundarios = [...new Map((Array.isArray(dados.nicks_secundarios) ? dados.nicks_secundarios : []).map((n) => String(n).trim()).filter((n) => n && n.toLowerCase() !== nickPrincipal.toLowerCase()).map((n) => [n.toLowerCase(), n])).values()]; // caixa como digitado, dedupe sem caixa
   const perfilAtual = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id });
   const indicadoresDetalhados = perfilAtual?.indicadoresDetalhados || {};
   const categoriasCalculadas = calcularCategorias(indicadoresDetalhados);
@@ -470,13 +482,13 @@ async function onAdicionarNickSec(interaction) {
 async function onModalAdicionarNickSec(interaction) {
   const userId = interaction.user.id;
   const prev = normalizarDadosFicha(fichaEmAndamento.get(userId));
-  const novoNick = interaction.fields.getTextInputValue('novo_nick_sec').trim().toLowerCase();
+  const novoNick = interaction.fields.getTextInputValue('novo_nick_sec').trim(); // caixa preservada como digitado
   const secundarios = Array.isArray(prev.nicks_secundarios) ? [...prev.nicks_secundarios] : [];
   const principal = String(prev.nick_principal_input || prev.nick_principal || '').trim().toLowerCase();
   if (!novoNick || novoNick.length < 3 || novoNick.length > 20 || !NICK_PATTERN.test(novoNick)) {
     return responderFichaNoPainel(interaction, { content: 'Nick inválido. Use 3-20 caracteres.', flags: 64 });
   }
-  if (novoNick === principal || secundarios.includes(novoNick)) {
+  if (novoNick.toLowerCase() === principal || secundarios.some((n) => String(n).toLowerCase() === novoNick.toLowerCase())) {
     return responderFichaNoPainel(interaction, { content: 'Esse nick já está em uso na sua ficha.', flags: 64 });
   }
   secundarios.push(novoNick);
@@ -981,9 +993,10 @@ function register(registry) {
   registry.button('btn_iniciar_ficha', onIniciarFicha);
   registry.button('btn_editar_ficha', onEditarFicha);
   registry.button(/^btn_etapa_\d+$/, onAbrirEtapaFicha);
+  registry.button('btn_confirmar_etapa2', onConfirmarEtapa2);
   registry.button('btn_nicks_sec_nav', (interaction) => responderFichaNoPainel(interaction, buildNicksSecundariosView(normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
   registry.button('btn_salvar_concluir_ficha', onSalvarConcluirFicha);
-  registry.button('btn_perfil_nick', (interaction) => interaction.showModal(buildFichaModalEtapa(1, normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
+  registry.button('btn_perfil_nick', (interaction) => interaction.showModal(buildFichaModalEtapa(2, normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
   registry.button('btn_perfil_bio', (interaction) => interaction.showModal(buildFichaModalEtapa(2, normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
   registry.button('btn_voltar_etapas_perfil', (interaction) => responderFichaNoPainel(interaction, {
     content: '📋 **Meu Perfil — 5 etapas**', embeds: [],
@@ -1049,7 +1062,7 @@ module.exports = {
   onVerPerfil,
   onAbrirSelecionarPerfil,
   onSelectVerPerfil: onSelectUserPerfil,
-  onSelectFichaOpcao,
+  onSelectFichaOpcao, onConfirmarEtapa2, onModalAdicionarNickSec, fichaEmAndamento,
   onVoltarNicks,
   onIniciarFicha,
   onEditarFicha,
