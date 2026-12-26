@@ -45,6 +45,8 @@ const perfilMembroSchema = new mongoose.Schema({
   nomeComum: { type: String, default: null },
   // LGPD: só ano de nascimento (data exata migrada e apagada).
   anoNascimento: { type: Number, default: null },
+  // LGPD: mês/ano de nascimento, nunca o dia (decisão Alex 26/12/2026).
+  mesNascimento: { type: Number, default: null, min: 1, max: 12 },
   nomeRealExibir: { type: Boolean, default: false },
   avaliacaoVisivel: { type: Boolean, default: true },
   fotoBanner: {
@@ -93,6 +95,22 @@ const perfilMembroSchema = new mongoose.Schema({
   rankX1: { type: String, default: null },
   rankX2: { type: String, default: null },
   picoRank: { type: String, default: null },
+  // Conferência de rank pela organização (26/12/2026): prints só no canal
+  // privado da organização; confirmado pode ser Ômega Champion (staff).
+  rankX1Confirmado: { type: String, default: null },
+  rankX2Confirmado: { type: String, default: null },
+  printsRank: {
+    x1: { url: { type: String, default: null }, recebidoEm: { type: Date, default: null }, consentimentoEm: { type: Date, default: null } },
+    x2: { url: { type: String, default: null }, recebidoEm: { type: Date, default: null }, consentimentoEm: { type: Date, default: null } }
+  },
+  conferenciaPerfil: {
+    estado: { type: String, enum: ['pendente', 'confirmado', 'print-novo', null], default: null },
+    enviadoEm: { type: Date, default: null },
+    canalId: { type: String, default: null },
+    mensagemId: { type: String, default: null },
+    conferidoPor: { type: String, default: null },
+    conferidoEm: { type: Date, default: null }
+  },
   modoFavorito: { type: String, default: null },
 
   input: { type: String, default: null },

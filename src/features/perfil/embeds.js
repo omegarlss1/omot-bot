@@ -190,7 +190,7 @@ function buildEmbedFicha(perfil, member) {
     .addFields(
       {
         name: '🎮 Setup',
-        value: `Input: **${input}**\nControle: **${controleTipo}**\nCLA: **${claAtual}**\nModo Fav: **${modoFavorito}**`,
+        value: `Input: **${input}**\nControle: **${controleTipo}**\nClã: **${claAtual}**\nModo Fav: **${modoFavorito}**`,
         inline: true
       },
       {

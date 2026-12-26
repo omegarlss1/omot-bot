@@ -24,8 +24,32 @@ function minimizarNascimento(valor, agora = new Date()) {
   return { ok: true, anoNascimento: ano, idade };
 }
 
+// Mês/ano de nascimento (decisão Alex 26/12/2026): aceita MM/AAAA,
+// AAAA legado e DD/MM/AAAA descartando o dia — nunca guarda o dia.
+function minimizarMesAnoNascimento(valor, agora = new Date()) {
+  const texto = String(valor ?? '').trim();
+  if (!texto) return { ok: true, mesNascimento: null, anoNascimento: null, idade: 0 };
+  let mes = null; let ano = null;
+  let m = texto.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) { mes = Number(m[1]); ano = Number(m[2]); }
+  else if (/^\d{4}$/.test(texto)) ano = Number(texto);
+  else if ((m = texto.match(/^\d{2}\/(\d{2})\/(\d{4})$/))) { mes = Number(m[1]); ano = Number(m[2]); }
+  const anoAtual = agora.getFullYear();
+  if (!ano || ano < anoAtual - 110 || ano > anoAtual || (mes !== null && (mes < 1 || mes > 12))) {
+    return { ok: false, erro: '❌ Informe mês/ano de nascimento (MM/AAAA), ex.: 05/2001. Sem o dia.' };
+  }
+  let idade = anoAtual - ano;
+  if (mes !== null && agora.getMonth() + 1 < mes) idade -= 1;
+  if (idade < 13) return { ok: false, erro: '❌ A Ômega é para maiores de 13 anos.' };
+  return { ok: true, mesNascimento: mes, anoNascimento: ano, idade };
+}
+
 function idadeDoPerfil(perfil, agora = new Date()) {
-  if (perfil?.anoNascimento) return Math.max(0, agora.getFullYear() - Number(perfil.anoNascimento));
+  if (perfil?.anoNascimento) {
+    let idade = agora.getFullYear() - Number(perfil.anoNascimento);
+    if (perfil.mesNascimento && agora.getMonth() + 1 < Number(perfil.mesNascimento)) idade -= 1;
+    return Math.max(0, idade);
+  }
   return Number(perfil?.idade) || 0;
 }
 function ehMenor(perfil, agora = new Date()) {
@@ -109,7 +133,9 @@ async function aplicarSaida({ guildId, pessoaId, userId, escolha, agora = new Da
     if (Perfil) {
       await Perfil.updateMany({ guildId, userId }, {
         $set: {
-          nomeComum: null, anoNascimento: null, idade: 0, bio: null,
+          nomeComum: null, anoNascimento: null, mesNascimento: null, idade: 0, bio: null,
+          printsRank: { x1: { url: null, recebidoEm: null, consentimentoEm: null }, x2: { url: null, recebidoEm: null, consentimentoEm: null } },
+          conferenciaPerfil: { estado: null, enviadoEm: null, canalId: null, mensagemId: null, conferidoPor: null, conferidoEm: null },
           tiktok: null, instagram: null, estado: null, pais: null,
           nomeRealExibir: false,
           fotoBanner: { arquivoRef: null, consentimentoEm: null, revogadoEm: agora, fonte: 'avatar-discord' },
@@ -137,7 +163,7 @@ async function aplicarSaida({ guildId, pessoaId, userId, escolha, agora = new Da
 
 module.exports = {
   FINALIDADE_AUTOAVALIACAO, ESCOLHAS_SAIDA, ESCOLHA_PADRAO_FORA_DO_BOT,
-  minimizarNascimento, idadeDoPerfil, ehMenor, localizacaoPermitida,
+  minimizarNascimento, minimizarMesAnoNascimento, idadeDoPerfil, ehMenor, localizacaoPermitida,
   migrarPerfisLgpd, registrarConsentimentoFoto, apagarFotoBanner,
   fotoBannerUtilizavel, usoAutoavaliacaoPermitido, aplicarSaida
 };

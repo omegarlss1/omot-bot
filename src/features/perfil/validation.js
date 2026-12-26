@@ -93,10 +93,10 @@ async function validarCamposEtapa(stepIndex, dadosEtapa, userId = null, PerfilMe
       continue;
     }
 
-    if (campo.id !== 'ano_nascimento_input' && campo.id !== 'data_nascimento_input') continue;
+    if (!['ano_nascimento_input','data_nascimento_input','mes_ano_nascimento_input'].includes(campo.id)) continue;
 
-    const { minimizarNascimento } = require('../lgpd/service');
-    const min = minimizarNascimento(dadosEtapa[campo.id]);
+    const { minimizarMesAnoNascimento } = require('../lgpd/service');
+    const min = minimizarMesAnoNascimento(dadosEtapa[campo.id]);
     const resultado = min.ok ? { ok: true, value: min.anoNascimento } : { ok: false, error: min.erro };
     if (!resultado.ok) {
       return { ok: false, campo: campo.id, mensagem: resultado.error };

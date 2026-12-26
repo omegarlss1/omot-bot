@@ -23,8 +23,10 @@ const {
   VALORES_RANK_PERMITIDOS,
   OBRIGATORIOS,
   NICK_PATTERN,
-  FICHA_MODAL_STEPS
+  FICHA_MODAL_STEPS,
+  TITULOS_ETAPAS_PERFIL
 } = require('./constants');
+const { enviarConferenciaStaff, criarHandlersConferencia } = require('./conferencia');
 
 const {
   normalizarOpcaoPermitida,
@@ -66,6 +68,7 @@ const {
 } = require('./modals');
 
 const fichaEmAndamento = new Map();
+const printAguardando = new Map(); // userId -> { tipo: 'x1'|'x2', ate }
 // Estado temporário entre modal de semis e modal de finais
 const tituloEmCadastro = new Map();
 
@@ -94,10 +97,13 @@ function normalizarDadosFicha(dados = {}) {
 
 function prepararDadosFichaSalva(perfil) {
   if (!perfil) return {};
-  const anoNascimento = perfil.anoNascimento ? String(perfil.anoNascimento) : null;
+  const mesAno = perfil.anoNascimento
+    ? `${perfil.mesNascimento ? `${String(perfil.mesNascimento).padStart(2, '0')}/` : ''}${perfil.anoNascimento}` : null;
   return normalizarDadosFicha({
     nome_comum_input: perfil.nomeComum,
-    ano_nascimento_input: anoNascimento,
+    mes_ano_nascimento_input: mesAno,
+    print_x1_url: perfil.printsRank?.x1?.url || null,
+    print_x2_url: perfil.printsRank?.x2?.url || null,
     estado_input: perfil.estado,
     pais_input: perfil.pais,
     bio_input: perfil.bio,
@@ -178,34 +184,105 @@ async function onIniciarFicha(interaction, _mensagemFuncionalidade = null) {
 // funcionalidade) é mantido por compatibilidade e ignorado: sempre efêmero.
 async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;
-
   const perfilSalvo = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean();
   const dadosSalvos = prepararDadosFichaSalva(perfilSalvo);
   fichaEmAndamento.set(interaction.user.id, dadosSalvos);
-
-  const selecoesCompletas = OBRIGATORIOS.every((campo) => dadosSalvos[campo]);
-  let componentes = [];
-  let content = '';
-
-  if (selecoesCompletas) {
-    componentes = buildFichaNavegacao(dadosSalvos);
-    content = `${INSTRUCOES_RANKS}\n\n📋 **Painel do Perfil:**\nClique em qualquer etapa abaixo para preencher ou editar:`;
-  } else {
-    componentes = buildFichaSelects(dadosSalvos);
-    content = `${INSTRUCOES_RANKS}\n\nEscolha as opções fixas abaixo para liberar os formulários:`;
-  }
-
+  let componentes = buildFichaNavegacao(dadosSalvos);
   if (perfilSalvo && perfilSalvo.nick_principal) componentes = [...componentes, rowVoltarAoPerfil()];
-  const payload = { content, embeds: [], components: compactarLinhasComponentes(componentes) };
-  return responderFichaNoPainel(interaction, payload);
+  return responderFichaNoPainel(interaction, {
+    content: '📋 **Meu Perfil — 5 etapas**\nClique em cada etapa para preencher ou editar. Na etapa 5 você manda os prints que comprovam seu rank; a organização confere no privado.',
+    embeds: [], components: compactarLinhasComponentes(componentes)
+  });
+}
+
+function telaEtapa2(dados) {
+  const selects = buildFichaSelects(dados).slice(1); // rank x1, rank x2
+  return {
+    content: `**${TITULOS_ETAPAS_PERFIL[1]}**\nNick principal: **${dados.nick_principal_input || '—'}**\nSelecione os ranks e confira o nick:`,
+    embeds: [],
+    components: compactarLinhasComponentes([
+      ...selects,
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('btn_perfil_nick').setLabel('Nick principal').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
+    ])
+  };
+}
+
+function telaEtapa3(dados) {
+  const selects = buildFichaSelects(dados).slice(0, 1); // controle
+  return {
+    content: `**${TITULOS_ETAPAS_PERFIL[2]}**\nBio: ${dados.bio_input || '—'}\nControle: **${dados.input || '—'}**${dados.controle_tipo_input ? ` (${dados.controle_tipo_input})` : ''}`,
+    embeds: [],
+    components: compactarLinhasComponentes([
+      ...selects,
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('btn_perfil_bio').setLabel('Bio / Especificar controle').setEmoji('✏️').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary))
+    ])
+  };
+}
+
+function telaEtapa5(dados) {
+  return {
+    content: [
+      `**${TITULOS_ETAPAS_PERFIL[4]}**`,
+      `Print das tags de rank nos títulos do jogo (comprova **Rank x2**): ${dados.print_x2_url ? '✅ recebido' : '⏳ falta'}`,
+      `Print do perfil do jogo constando o rank (comprova **Rank x1**): ${dados.print_x1_url ? '✅ recebido' : '⏳ falta'}`,
+      '',
+      'Ao enviar, você consente que os prints sejam vistos só pela organização, no canal privado de conferência, e apagados se você sair pelo bot. Janela de envio: 30 minutos por print, imagem até 8 MB.'
+    ].join('\n'),
+    embeds: [],
+    components: compactarLinhasComponentes([
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('btn_print_rank_x2').setLabel('Enviar print x2 (tags)').setEmoji('📸').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('btn_print_rank_x1').setLabel('Enviar print x1 (perfil)').setEmoji('📸').setStyle(ButtonStyle.Primary)),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('btn_voltar_etapas_perfil').setLabel('← Etapas').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('Finalizar e Salvar Perfil').setEmoji('💾').setStyle(ButtonStyle.Success))
+    ])
+  };
+}
+
+async function onPedirPrintRank(interaction) {
+  const tipo = interaction.customId === 'btn_print_rank_x1' ? 'x1' : 'x2';
+  printAguardando.set(interaction.user.id, { tipo, ate: Date.now() + 30 * 60 * 1000 });
+  const instrucao = tipo === 'x2'
+    ? '📸 Manda aqui o print das **tags de rank nos títulos do jogo** (comprova seu Rank x2). Vale por 30 minutos, imagem até 8 MB. Ele só é visto pela organização, no canal privado de conferência.'
+    : '📸 Manda aqui o print do **perfil do jogo constando seu rank** (comprova seu Rank x1). Vale por 30 minutos, imagem até 8 MB. Ele só é visto pela organização, no canal privado de conferência.';
+  const dm = await interaction.user.send(instrucao).catch(() => null);
+  const dados = normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id));
+  return responderFichaNoPainel(interaction, {
+    content: dm ? '📩 Te chamei no privado: manda o print por lá e volta aqui.' : 'Não consegui te chamar no privado — libera DM de membros do servidor e toca de novo.',
+    embeds: [], components: compactarLinhasComponentes(telaEtapa5(dados).components)
+  });
+}
+
+// Print de rank chega por DM dentro da janela; guarda no rascunho da ficha.
+async function aoMensagemPerfilPrint(message) {
+  if (message.author.bot || message.guild) return false;
+  const aguardando = printAguardando.get(message.author.id);
+  if (!aguardando || aguardando.ate < Date.now()) return false;
+  const anexo = message.attachments?.find((a) => (a.contentType || '').startsWith('image/'));
+  if (!anexo) return false;
+  if (anexo.size > 8 * 1024 * 1024) {
+    await message.reply('❌ Print maior que 8 MB. Manda uma imagem menor, por favor.').catch(() => {});
+    return true;
+  }
+  const dados = normalizarDadosFicha(fichaEmAndamento.get(message.author.id));
+  dados[`print_${aguardando.tipo}_url`] = anexo.url;
+  dados[`print_${aguardando.tipo}_consentimento`] = new Date().toISOString();
+  fichaEmAndamento.set(message.author.id, dados);
+  printAguardando.delete(message.author.id);
+  await message.reply(`✅ Print de rank ${aguardando.tipo} recebido! Volta no hub, em **Meu Perfil → Editar perfil**, para finalizar.`).catch(() => {});
+  return true;
 }
 
 async function onSelectFichaOpcao(interaction) {
   const mapa = {
     select_ficha_input: 'input',
     select_ficha_rank_x1: 'rank_x1',
-    select_ficha_rank_x2: 'rank_x2',
-    select_ficha_pico_rank: 'pico_rank'
+    select_ficha_rank_x2: 'rank_x2'
   };
   const chave = mapa[interaction.customId];
   if (!chave) return;
@@ -214,28 +291,21 @@ async function onSelectFichaOpcao(interaction) {
   const prev = fichaEmAndamento.get(userId) || {};
   const novo = { ...prev, [chave]: valor };
   fichaEmAndamento.set(userId, novo);
-  const faltando = OBRIGATORIOS.filter((campo) => !novo[campo]).length;
-
-  if (faltando > 0) {
-    return responderFichaNoPainel(interaction, {
-      content: `${INSTRUCOES_RANKS}\n\n✅ Opção salva: **${valor}**. Falta(m) ${faltando} opção(ões) obrigatória(s).`,
-      embeds: [],
-      components: compactarLinhasComponentes(buildFichaSelects(novo))
-    });
-  }
-
   return responderFichaNoPainel(interaction, {
-    content: `${INSTRUCOES_RANKS}\n\n🎉 **Opções fixas configuradas!**\nClique nas etapas abaixo para preencher os dados do seu perfil:`,
-    embeds: [],
-    components: compactarLinhasComponentes(buildFichaNavegacao(novo))
+    content: `✅ Opção salva: **${valor}**. Continue nas etapas:`,
+    embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(novo))
   });
 }
 
 async function onAbrirEtapaFicha(interaction) {
   const match = interaction.customId.match(/^btn_etapa_(\d+)$/);
   if (!match) return;
-  const stepIndex = Number(match[1]) - 1;
+  const etapa = Number(match[1]);
   const dados = normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id));
+  if (etapa === 2) return responderFichaNoPainel(interaction, telaEtapa2(dados));
+  if (etapa === 3) return responderFichaNoPainel(interaction, telaEtapa3(dados));
+  if (etapa === 5) return responderFichaNoPainel(interaction, telaEtapa5(dados));
+  const stepIndex = etapa === 4 ? 3 : 0;
   return interaction.showModal(buildFichaModalEtapa(stepIndex, dados));
 }
 
@@ -264,7 +334,7 @@ async function onModalFichaPerfil(interaction) {
   }
 
   fichaEmAndamento.set(interaction.user.id, dadosExistentes);
-  const titulosEtapas = ['1. Nome opcional / Ano / Estado', '2. País / Bio / CLA / Nick', '3. CLAs / Modo / Controle', '4. TikTok / Instagram'];
+  const titulosEtapas = TITULOS_ETAPAS_PERFIL;
   return responderFichaNoPainel(interaction, {
     content: `✅ Dados salvos da etapa **${titulosEtapas[etapaAtual] || `Etapa ${etapaAtual + 1}`}**!\nContinue ou clique em **Finalizar e Salvar Perfil**:`,
     embeds: [],
@@ -277,19 +347,26 @@ async function onSalvarConcluirFicha(interaction) {
   const input = normalizarOpcaoPermitida(dados.input, VALORES_INPUT_PERMITIDOS);
   const rankX1 = normalizarOpcaoPermitida(dados.rank_x1, VALORES_RANK_PERMITIDOS);
   const rankX2 = normalizarOpcaoPermitida(dados.rank_x2, VALORES_RANK_PERMITIDOS);
-  const picoRank = normalizarOpcaoPermitida(dados.pico_rank, VALORES_RANK_PERMITIDOS);
+  const picoRank = normalizarOpcaoPermitida(dados.pico_rank, VALORES_RANK_PERMITIDOS); // legado, fora das 5 etapas
   const nickPrincipal = String(dados.nick_principal_input || dados.nick_principal || '').trim();
 
-  if (!input || !rankX1 || !rankX2 || !picoRank) {
+  if (!input || !rankX1 || !rankX2) {
     return responderFichaNoPainel(interaction, {
-      content: '❌ Faltam as opções fixas obrigatórias. Configure-as abaixo:',
+      content: '❌ Faltam Rank x1, Rank x2 (etapa 2) ou Controle (etapa 3). Continue nas etapas:',
       embeds: [],
-      components: compactarLinhasComponentes(buildFichaSelects(dados))
+      components: compactarLinhasComponentes(buildFichaNavegacao(dados))
+    });
+  }
+  if (!dados.print_x1_url || !dados.print_x2_url) {
+    return responderFichaNoPainel(interaction, {
+      content: '❌ Faltam os prints de comprovação de rank da etapa 5 (tags x2 e perfil do jogo x1):',
+      embeds: [],
+      components: compactarLinhasComponentes(telaEtapa5(dados).components)
     });
   }
   if (!nickPrincipal || nickPrincipal.length < 3 || nickPrincipal.length > 20 || !NICK_PATTERN.test(nickPrincipal)) {
     return responderFichaNoPainel(interaction, {
-      content: '❌ O **Nick Principal** é obrigatório e precisa ter de 3 a 20 caracteres. Clique na etapa 2 para preenchê-lo:',
+      content: '❌ O **Nick Principal** é obrigatório e precisa ter de 3 a 20 caracteres. Preencha na etapa 2:',
       embeds: [],
       components: compactarLinhasComponentes(buildFichaNavegacao(dados))
     });
@@ -305,9 +382,10 @@ async function onSalvarConcluirFicha(interaction) {
   }
 
   const nomeComum = sanitizeTextoLivre(dados.nome_comum_input, { maxLength: 60 }) || null; // opcional, nunca exibido por padrão
-  const { minimizarNascimento } = require('../lgpd/service');
-  const nascimentoValido = minimizarNascimento(dados.ano_nascimento_input ?? dados.data_nascimento_input);
+  const { minimizarMesAnoNascimento } = require('../lgpd/service');
+  const nascimentoValido = minimizarMesAnoNascimento(dados.mes_ano_nascimento_input ?? dados.ano_nascimento_input ?? dados.data_nascimento_input);
   const anoNascimento = nascimentoValido.ok ? nascimentoValido.anoNascimento : null;
+  const mesNascimento = nascimentoValido.ok ? nascimentoValido.mesNascimento : null;
   const idade = nascimentoValido.ok ? nascimentoValido.idade : 0;
   const estado = sanitizeTextoLivre(dados.estado_input, { maxLength: 60 });
   const pais = sanitizeTextoLivre(dados.pais_input, { maxLength: 60 });
@@ -326,13 +404,13 @@ async function onSalvarConcluirFicha(interaction) {
 
   const dadosPerfil = {
     guildId: interaction.guildId, userId: interaction.user.id, discordId: interaction.user.id,
-    nomeComum: nomeComum || perfilAtual?.nomeComum || null, anoNascimento: anoNascimento || perfilAtual?.anoNascimento || null,
+    nomeComum: nomeComum || perfilAtual?.nomeComum || null, anoNascimento: anoNascimento || perfilAtual?.anoNascimento || null, mesNascimento: mesNascimento || perfilAtual?.mesNascimento || null,
     dataEntradaOmega: perfilAtual?.dataEntradaOmega || null,
     idade: idade || perfilAtual?.idade || 0, estado: estado || perfilAtual?.estado || null,
     pais: pais || perfilAtual?.pais || null, bio: bio || perfilAtual?.bio || null,
     claAtual: claAtual || perfilAtual?.claAtual || null, clasAnteriores: clasAnterioresArray,
     nick_principal: nickPrincipal, nicks_secundarios: nicksSecundarios,
-    rankX1, rankX2, picoRank, modoFavorito: modoFavorito || perfilAtual?.modoFavorito || null,
+    rankX1, rankX2, picoRank: picoRank || perfilAtual?.picoRank || null, modoFavorito: modoFavorito || perfilAtual?.modoFavorito || null,
     input, controleTipo: controleTipo || perfilAtual?.controleTipo || null,
     tiktok: tiktok || perfilAtual?.tiktok || null, instagram: instagram || perfilAtual?.instagram || null,
     nickJogo: nickPrincipal, rankSideSwipe: perfilAtual?.rankSideSwipe || 'Unranked',
@@ -345,7 +423,19 @@ async function onSalvarConcluirFicha(interaction) {
     regularidade: categoriasCalculadas.regularidade || perfilAtual?.regularidade || 0
   };
 
+  const agora = new Date();
+  dadosPerfil.printsRank = {
+    x1: { url: dados.print_x1_url, recebidoEm: agora, consentimentoEm: dados.print_x1_consentimento ? new Date(dados.print_x1_consentimento) : (perfilAtual?.printsRank?.x1?.consentimentoEm || agora) },
+    x2: { url: dados.print_x2_url, recebidoEm: agora, consentimentoEm: dados.print_x2_consentimento ? new Date(dados.print_x2_consentimento) : (perfilAtual?.printsRank?.x2?.consentimentoEm || agora) }
+  };
+  dadosPerfil.conferenciaPerfil = { estado: 'pendente', enviadoEm: agora, canalId: null, mensagemId: null, conferidoPor: null, conferidoEm: null };
   const perfilSalvo = await PerfilMembro.findOneAndUpdate({ guildId: interaction.guildId, userId: interaction.user.id }, { $set: dadosPerfil }, { upsert: true, new: true });
+  const conferencia = await enviarConferenciaStaff(interaction.guild, perfilSalvo?.toObject ? perfilSalvo.toObject() : dadosPerfil)
+    .catch(() => ({ enviado: false, motivo: 'erro-envio' }));
+  if (conferencia.enviado) {
+    await PerfilMembro.updateOne({ guildId: interaction.guildId, userId: interaction.user.id },
+      { $set: { 'conferenciaPerfil.canalId': conferencia.canalId, 'conferenciaPerfil.mensagemId': conferencia.mensagemId } }).catch(() => {});
+  }
   fichaEmAndamento.delete(interaction.user.id);
   await avaliarConquistas(interaction.guildId, interaction.user.id, {
     tipo: 'ficha_salva',
@@ -364,7 +454,7 @@ async function onSalvarConcluirFicha(interaction) {
   );
 
   return responderFichaNoPainel(interaction, {
-    content: '🎉 **Ficha de Membro Concluída!**\nEscolha abaixo os avisos que quer receber quando chamarem pro time:',
+    content: `🎉 **Perfil salvo!** ${conferencia.enviado ? 'Ele caiu no canal privado da organização para conferência dos ranks — você é avisado no privado quando confirmarem.' : 'A conferência dos ranks ficou pendente para a organização (canal privado ainda não configurado).'}\nEscolha abaixo os avisos que quer receber quando chamarem pro time:`,
     embeds: [],
     components: [selectCargos, new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('btn_ver_perfil').setLabel('Ver meu perfil').setEmoji('👤').setStyle(ButtonStyle.Primary))]
   });
@@ -893,6 +983,17 @@ function register(registry) {
   registry.button(/^btn_etapa_\d+$/, onAbrirEtapaFicha);
   registry.button('btn_nicks_sec_nav', (interaction) => responderFichaNoPainel(interaction, buildNicksSecundariosView(normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
   registry.button('btn_salvar_concluir_ficha', onSalvarConcluirFicha);
+  registry.button('btn_perfil_nick', (interaction) => interaction.showModal(buildFichaModalEtapa(1, normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
+  registry.button('btn_perfil_bio', (interaction) => interaction.showModal(buildFichaModalEtapa(2, normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id)))));
+  registry.button('btn_voltar_etapas_perfil', (interaction) => responderFichaNoPainel(interaction, {
+    content: '📋 **Meu Perfil — 5 etapas**', embeds: [],
+    components: compactarLinhasComponentes(buildFichaNavegacao(normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id))))
+  }));
+  registry.button('btn_print_rank_x1', onPedirPrintRank);
+  registry.button('btn_print_rank_x2', onPedirPrintRank);
+  const conf = criarHandlersConferencia(PerfilMembro);
+  registry.button(/^staff_print_novo_\d+$/, conf.onStaffPedirPrintNovo);
+  registry.select(/^staff_rank_(x1|x2)_\d+$/, conf.onStaffRankConfirmado);
   registry.button('btn_add_nick_sec', onAdicionarNickSec);
   registry.button('btn_remove_nick_sec', onRemoverNickSec);
   registry.button(/^remove_nick_sec_/, onSelecionarNickParaRemover);
@@ -936,7 +1037,6 @@ function register(registry) {
   registry.select('select_ficha_input', onSelectFichaOpcao);
   registry.select('select_ficha_rank_x1', onSelectFichaOpcao);
   registry.select('select_ficha_rank_x2', onSelectFichaOpcao);
-  registry.select('select_ficha_pico_rank', onSelectFichaOpcao);
   registry.select('select_remove_nick_sec', onSelecionarNickParaRemover);
 }
 
@@ -953,5 +1053,7 @@ module.exports = {
   onVoltarNicks,
   onIniciarFicha,
   onEditarFicha,
+  aoMensagemPerfilPrint,
+  telaEtapa2, telaEtapa3, telaEtapa5,
   responderFichaNoPainel
 };

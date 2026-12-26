@@ -11,7 +11,8 @@ const {
   FICHA_MODAL_STEPS,
   OBRIGATORIOS,
   VALORES_INPUT_PERMITIDOS,
-  VALORES_RANK_PERMITIDOS
+  VALORES_RANK_PERMITIDOS,
+  TITULOS_ETAPAS_PERFIL
 } = require('./constants');
 const { obterCampoFicha } = require('./validation');
 
@@ -310,12 +311,7 @@ function buildTitulosButtons(targetId, paginaAtual = 1, totalPaginas = 1) {
 
 function buildFichaModalEtapa(stepIndex, valoresPreenchidos = {}, { erro = null, campoErroId = null } = {}) {
   const campos = FICHA_MODAL_STEPS[stepIndex] || [];
-  const titulosEtapas = [
-    '1. Nome / Nascimento / Estado',
-    '2. País / Bio / CLA / Nick',
-    '3. CLAs / Modo / Controle',
-    '4. TikTok / Instagram'
-  ];
+  const titulosEtapas = TITULOS_ETAPAS_PERFIL;
   const tituloBase = titulosEtapas[stepIndex] || `Ficha ${stepIndex + 1}/${FICHA_MODAL_STEPS.length}`;
 
   const modal = new ModalBuilder()
@@ -335,7 +331,7 @@ function buildFichaModalEtapa(stepIndex, valoresPreenchidos = {}, { erro = null,
     if (campo.placeholder) input.setPlaceholder(campo.placeholder);
 
     if (ehCampoErro && erro) {
-      input.setPlaceholder('Formato inválido. Use DD/MM/AAAA.');
+      input.setPlaceholder('Formato inválido. Use MM/AAAA.');
       input.setValue('');
     } else if (valorAtual !== undefined && valorAtual !== null && valorAtual !== '') {
       input.setValue(String(valorAtual));
@@ -354,77 +350,49 @@ function buildFichaSelects(dados = {}) {
 
   const selectInput = new StringSelectMenuBuilder()
     .setCustomId('select_ficha_input')
-    .setPlaceholder(dados.input ? `Input: ${dados.input}` : '1. Selecione seu Input (Touch, Controle, Híbrido)')
+    .setPlaceholder(dados.input ? `Input: ${dados.input}` : 'Controle: Touch, Controle ou Híbrido')
     .addOptions(VALORES_INPUT_PERMITIDOS.map((valor) => ({ label: valor, value: valor })));
   rows.push(new ActionRowBuilder().addComponents(selectInput));
 
   const selectRanksX1 = new StringSelectMenuBuilder()
     .setCustomId('select_ficha_rank_x1')
-    .setPlaceholder(dados.rank_x1 ? `Rank X1: ${dados.rank_x1}` : '2. Selecione seu Rank Habitual de X1')
+    .setPlaceholder(dados.rank_x1 ? `Rank X1: ${dados.rank_x1}` : 'Rank x1')
     .addOptions(VALORES_RANK_PERMITIDOS.map((valor) => ({ label: valor, value: valor })));
   rows.push(new ActionRowBuilder().addComponents(selectRanksX1));
 
   const selectRanksX2 = new StringSelectMenuBuilder()
     .setCustomId('select_ficha_rank_x2')
-    .setPlaceholder(dados.rank_x2 ? `Rank X2: ${dados.rank_x2}` : '3. Selecione seu Rank Habitual de X2')
+    .setPlaceholder(dados.rank_x2 ? `Rank X2: ${dados.rank_x2}` : 'Rank x2')
     .addOptions(VALORES_RANK_PERMITIDOS.map((valor) => ({ label: valor, value: valor })));
   rows.push(new ActionRowBuilder().addComponents(selectRanksX2));
 
-  const selectPico = new StringSelectMenuBuilder()
-    .setCustomId('select_ficha_pico_rank')
-    .setPlaceholder(dados.pico_rank ? `Pico Histórico: ${dados.pico_rank}` : '4. Selecione seu Pico Máximo de Rank')
-    .addOptions(VALORES_RANK_PERMITIDOS.map((valor) => ({ label: valor, value: valor })));
-  rows.push(new ActionRowBuilder().addComponents(selectPico));
 
   return rows;
 }
 
 function buildFichaNavegacao(dados = {}) {
-  const temEtapa1 = Boolean(dados.nome_comum_input);
-  const temEtapa2 = Boolean(dados.nick_principal_input || dados.nick_principal);
-  const temEtapa3 = Boolean(dados.modo_favorito_input || dados.controle_tipo_input);
-  const temEtapa4 = Boolean(dados.tiktok_input || dados.instagram_input);
-
-  const row1 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('btn_etapa_1')
-      .setLabel('1. Nome / Nasc / Estado')
-      .setEmoji(temEtapa1 ? '✅' : '✏️')
-      .setStyle(temEtapa1 ? ButtonStyle.Success : ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('btn_etapa_2')
-      .setLabel('2. País / Bio / CLA / Nick')
-      .setEmoji(temEtapa2 ? '✅' : '✏️')
-      .setStyle(temEtapa2 ? ButtonStyle.Success : ButtonStyle.Primary)
-  );
-
-  const row2 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('btn_etapa_3')
-      .setLabel('3. CLAs / Modo / Controle')
-      .setEmoji(temEtapa3 ? '✅' : '✏️')
-      .setStyle(temEtapa3 ? ButtonStyle.Success : ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId('btn_etapa_4')
-      .setLabel('4. TikTok / Instagram')
-      .setEmoji(temEtapa4 ? '✅' : '✏️')
-      .setStyle(temEtapa4 ? ButtonStyle.Success : ButtonStyle.Primary)
-  );
-
-  const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('btn_nicks_sec_nav')
-      .setLabel('Nicks Secundários')
-      .setEmoji('📋')
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('btn_salvar_concluir_ficha')
-      .setLabel('Finalizar e Salvar Perfil')
-      .setEmoji('💾')
-      .setStyle(ButtonStyle.Success)
-  );
-
-  return [row1, row2, row3];
+  const feita = [
+    Boolean(dados.nome_comum_input || dados.mes_ano_nascimento_input || dados.estado_input || dados.pais_input),
+    Boolean(dados.nick_principal_input && dados.rank_x1 && dados.rank_x2),
+    Boolean(dados.input),
+    Boolean(dados.cla_atual_input || dados.clas_anteriores_input),
+    Boolean(dados.print_x1_url && dados.print_x2_url)
+  ];
+  const botao = (n) => new ButtonBuilder()
+    .setCustomId(`btn_etapa_${n}`)
+    .setLabel(TITULOS_ETAPAS_PERFIL[n - 1].slice(0, 80))
+    .setEmoji(feita[n - 1] ? '✅' : '✏️')
+    .setStyle(feita[n - 1] ? ButtonStyle.Success : ButtonStyle.Primary);
+  return [
+    new ActionRowBuilder().addComponents(botao(1), botao(2)),
+    new ActionRowBuilder().addComponents(botao(3), botao(4)),
+    new ActionRowBuilder().addComponents(botao(5),
+      new ButtonBuilder().setCustomId('btn_nicks_sec_nav').setLabel('Nicks Secundários')
+        .setEmoji('📋').setStyle(ButtonStyle.Secondary)),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('btn_salvar_concluir_ficha').setLabel('Finalizar e Salvar Perfil')
+        .setEmoji('💾').setStyle(ButtonStyle.Success))
+  ];
 }
 
 function criarBotaoCorrecao(campoId, labelPrefixo = 'Corrigir') {
@@ -460,14 +428,9 @@ function criarModalCorrecao(campoId, dados) {
 }
 
 function criarBotaoContinuarFicha(etapa) {
-  const titulosEtapas = [
-    '1. Nome / Nasc / Estado',
-    '2. País / Bio / CLA / Nick',
-    '3. CLAs / Modo / Controle',
-    '4. TikTok / Instagram'
-  ];
+  const titulosEtapas = TITULOS_ETAPAS_PERFIL;
   const proximaEtapa = etapa + 1;
-  const label = titulosEtapas[proximaEtapa] || `Abrir etapa ${proximaEtapa + 1}/4`;
+  const label = titulosEtapas[proximaEtapa] || `Abrir etapa ${proximaEtapa + 1}/5`;
 
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
