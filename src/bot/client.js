@@ -18,7 +18,7 @@ function createBot() {
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.DirectMessages
     ],
-    partials: [Partials.Channel]
+    partials: [Partials.Channel, Partials.Message]
   });
 
   client.rest.on('rateLimited', (dadosRateLimit) => {

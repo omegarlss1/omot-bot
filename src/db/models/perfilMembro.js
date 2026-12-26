@@ -103,6 +103,12 @@ const perfilMembroSchema = new mongoose.Schema({
     x1: { url: { type: String, default: null }, recebidoEm: { type: Date, default: null }, consentimentoEm: { type: Date, default: null } },
     x2: { url: { type: String, default: null }, recebidoEm: { type: Date, default: null }, consentimentoEm: { type: Date, default: null } }
   },
+  // Janela de envio de print por DM persistida: restart/deploy não pode
+  // apagar a janela nem os prints já recebidos (bug 26/12/2026 14h15).
+  printRankAguardando: {
+    tipo: { type: String, enum: ['x1', 'x2', null], default: null },
+    ate: { type: Date, default: null }
+  },
   conferenciaPerfil: {
     estado: { type: String, enum: ['pendente', 'confirmado', 'print-novo', null], default: null },
     enviadoEm: { type: Date, default: null },

@@ -346,3 +346,29 @@ test('etapa 5: dois anexos juntos, formato errado e janela vencida sem silêncio
   assert.equal(await aoMensagemPerfilPrint(mVenc), true);
   assert.match(mVenc.respostas[0], /janela de 30 minutos.*venceu/);
 });
+
+test('etapa 5: janela persistida no banco reconhece print após restart (memória vazia)', async () => {
+  const PerfilMembro = require('../src/db/models/perfilMembro');
+  const { aoMensagemPerfilPrint, printAguardando, fichaEmAndamento } = require('../src/features/perfil/interactions');
+  printAguardando.delete('u-restart'); fichaEmAndamento.delete('u-restart');
+  const findOneOriginal = PerfilMembro.findOne;
+  const updateOriginal = PerfilMembro.findOneAndUpdate;
+  let persistido = null;
+  PerfilMembro.findOne = async () => ({ _id: 'p1', printRankAguardando: { tipo: 'x2', ate: new Date(Date.now() + 60000) } });
+  PerfilMembro.findOneAndUpdate = async (filtro, update) => { persistido = update.$set; return {}; };
+  try {
+    const m = msgDM('u-restart', [img('https://x/x2.png')]);
+    assert.equal(await aoMensagemPerfilPrint(m), true);
+    assert.match(m.respostas[0], /Print de rank x2 recebido/);
+    assert.equal(persistido['printsRank.x2.url'], 'https://x/x2.png');
+    assert.equal(persistido.printRankAguardando.tipo, 'x1');
+  } finally { PerfilMembro.findOne = findOneOriginal; PerfilMembro.findOneAndUpdate = updateOriginal; }
+});
+
+test('finalizar defere antes do banco e nunca trava sem tela honesta', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/features/perfil/interactions.js'), 'utf8');
+  assert.match(src, /async function onSalvarConcluirFicha[\s\S]{0,400}deferirPainelMutavel/);
+  assert.match(src, /registrarErroInteracao\(interaction, err, 'finalizar-perfil'\)/);
+  const client = fs.readFileSync(path.join(__dirname, '..', 'src/bot/client.js'), 'utf8');
+  assert.match(client, /Partials\.Message/);
+});

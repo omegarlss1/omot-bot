@@ -14,7 +14,7 @@ const PerfilMembro = require('../../db/models/perfilMembro');
 const { getGames } = require('../games/catalog');
 const { MAPA_INDICADORES, calcularCategorias } = require('../../data/mapa_indicadores');
 const { getTitulosDoJogador, getPaginaTitulos, formatarTitulosParaTexto, extrairIconeTitulo } = require('../../data/titulos');
-const { responderEfemero } = require('../hub/efemero');
+const { responderEfemero, deferirPainelMutavel, registrarErroInteracao } = require('../hub/efemero');
 const { avaliarConquistas } = require('../conquistas/motor');
 
 const {
@@ -185,6 +185,12 @@ async function onEditarFicha(interaction, _mensagemFuncionalidade = null) {
   if (!interaction || typeof interaction.reply !== 'function') return;
   const perfilSalvo = await PerfilMembro.findOne({ guildId: interaction.guildId, userId: interaction.user.id }).lean();
   const dadosSalvos = prepararDadosFichaSalva(perfilSalvo);
+  // Prints recebidos por DM moram no rascunho/banco: reabrir o perfil
+  // NUNCA pode apagar print já recebido (bug 26/12/2026 14h15).
+  const rascunho = fichaEmAndamento.get(interaction.user.id) || {};
+  for (const k of ['print_x1_url','print_x2_url','print_x1_consentimento','print_x2_consentimento']) {
+    if (!dadosSalvos[k] && rascunho[k]) dadosSalvos[k] = rascunho[k];
+  }
   fichaEmAndamento.set(interaction.user.id, dadosSalvos);
   // Quem ainda não tem perfil não passa pela lista de etapas: abre o
   // formulário da etapa 1 direto (auditoria de fluxo 26/12/2026).
@@ -298,8 +304,16 @@ function avancarAposEtapa(interaction, etapaConcluida, dados, mensagem) {
 }
 
 async function onPedirPrintRank(interaction) {
+  await deferirPainelMutavel(interaction);
   const tipo = interaction.customId === 'btn_print_rank_x1' ? 'x1' : 'x2';
-  printAguardando.set(interaction.user.id, { tipo, ate: Date.now() + 30 * 60 * 1000 });
+  const ate = Date.now() + 30 * 60 * 1000;
+  printAguardando.set(interaction.user.id, { tipo, ate });
+  // Janela persistida no banco: deploy/restart entre o clique e o envio
+  // não pode fazer o print cair no vazio (bug 26/12/2026 14h15).
+  await PerfilMembro.findOneAndUpdate(
+    { guildId: interaction.guildId, userId: interaction.user.id },
+    { $set: { printRankAguardando: { tipo, ate: new Date(ate) } } },
+    { upsert: true }).catch(() => null);
   const instrucao = tipo === 'x2'
     ? '📸 Manda aqui o print das **tags de rank nos títulos do jogo** (comprova seu Rank x2). Vale por 30 minutos, imagem até 8 MB. Ele só é visto pela organização, no canal privado de conferência.'
     : '📸 Manda aqui o print do **perfil do jogo constando seu rank** (comprova seu Rank x1). Vale por 30 minutos, imagem até 8 MB. Ele só é visto pela organização, no canal privado de conferência.';
@@ -323,8 +337,15 @@ function anexoImagem(a) {
 }
 
 async function aoMensagemPerfilPrint(message) {
-  if (message.author.bot || message.guild) return false;
-  const aguardando = printAguardando.get(message.author.id);
+  if (message.author?.bot || message.guild) return false;
+  let aguardando = printAguardando.get(message.author.id);
+  let perfilDb = null;
+  if (!aguardando) {
+    // Restart/deploy apaga a memória: a janela persistida no banco manda.
+    perfilDb = await PerfilMembro.findOne({ userId: message.author.id }).catch(() => null);
+    const j = perfilDb?.printRankAguardando;
+    if (j?.tipo && j?.ate) aguardando = { tipo: j.tipo, ate: new Date(j.ate).getTime() };
+  }
   if (!aguardando) return false;
   const anexos = [...(message.attachments?.values?.() || message.attachments || [])];
   const imagens = anexos.filter(anexoImagem);
@@ -362,6 +383,19 @@ async function aoMensagemPerfilPrint(message) {
   }
   fichaEmAndamento.set(message.author.id, dados);
   const falta = ['x2', 'x1'].filter((t) => !dados[`print_${t}_url`]);
+  // Persiste prints + próxima janela no banco na hora: reabrir o perfil
+  // ou restart não perde print recebido.
+  await PerfilMembro.findOneAndUpdate(
+    perfilDb ? { _id: perfilDb._id } : { userId: message.author.id },
+    { $set: {
+      'printsRank.x1.url': dados.print_x1_url || null,
+      'printsRank.x2.url': dados.print_x2_url || null,
+      'printsRank.x1.recebidoEm': dados.print_x1_url ? new Date() : null,
+      'printsRank.x2.recebidoEm': dados.print_x2_url ? new Date() : null,
+      'printsRank.x1.consentimentoEm': dados.print_x1_consentimento ? new Date(dados.print_x1_consentimento) : null,
+      'printsRank.x2.consentimentoEm': dados.print_x2_consentimento ? new Date(dados.print_x2_consentimento) : null,
+      printRankAguardando: falta.length ? { tipo: falta[0], ate: new Date(Date.now() + 30 * 60 * 1000) } : { tipo: null, ate: null }
+    } }).catch(() => null);
   if (!falta.length) {
     printAguardando.delete(message.author.id);
     await message.reply(`✅ Print de rank ${aguardando.tipo} recebido${segundo ? ` e o ${outro} também` : ''}! Os dois prints estão guardados. Volta no hub, em **Meu Perfil → Editar perfil**, e toca em **Finalizar e Salvar Perfil**.`).catch(() => {});
@@ -442,6 +476,21 @@ async function onModalFichaPerfil(interaction) {
 }
 
 async function onSalvarConcluirFicha(interaction) {
+  // Defer na hora: finalizar consulta banco/conferência e estourava a
+  // janela de ~3s do Discord no Render Free (travava, bug 26/12 14h15).
+  await deferirPainelMutavel(interaction);
+  try {
+    return await salvarConcluirFichaInterno(interaction);
+  } catch (err) {
+    registrarErroInteracao(interaction, err, 'finalizar-perfil');
+    return responderFichaNoPainel(interaction, {
+      content: '❌ Não consegui finalizar agora. Seus dados e prints estão guardados — toca em **Finalizar e Salvar Perfil** de novo em instantes.',
+      embeds: [], components: compactarLinhasComponentes(buildFichaNavegacao(normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id))))
+    }).catch(() => null);
+  }
+}
+
+async function salvarConcluirFichaInterno(interaction) {
   const dados = normalizarDadosFicha(fichaEmAndamento.get(interaction.user.id));
   const input = normalizarOpcaoPermitida(dados.input, VALORES_INPUT_PERMITIDOS);
   const rankX1 = normalizarOpcaoPermitida(dados.rank_x1, VALORES_RANK_PERMITIDOS);
