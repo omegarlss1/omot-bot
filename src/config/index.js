@@ -53,8 +53,18 @@ module.exports = {
   ranks: RANKS,
   campeonato: {
     cargoOrganizacaoId: optionalEnv('CARGO_ORGANIZADORCAMPS_ID', null),
+    // Ranks separados por eixo (26/12/2026): atuais = x2, novos = x1.
+    cargosRanksX2: Object.fromEntries(
+      RANKS.map((r) => [r.key, optionalEnv(`CARGO_RANK_X2_${r.key.toUpperCase()}_ID`, null)
+        || optionalEnv(`CARGO_${r.key.toUpperCase()}_ID`, null)])
+    ),
+    cargosRanksX1: Object.fromEntries(
+      RANKS.map((r) => [r.key, optionalEnv(`CARGO_RANK_X1_${r.key.toUpperCase()}_ID`, null)])
+    ),
+    // Alias legado: cargosRanks sempre foi o eixo x2.
     cargosRanks: Object.fromEntries(
-      RANKS.map((r) => [r.key, optionalEnv(`CARGO_${r.key.toUpperCase()}_ID`, null)])
+      RANKS.map((r) => [r.key, optionalEnv(`CARGO_RANK_X2_${r.key.toUpperCase()}_ID`, null)
+        || optionalEnv(`CARGO_${r.key.toUpperCase()}_ID`, null)])
     )
   },
   lfg: {

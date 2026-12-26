@@ -17,6 +17,7 @@ const { canalEhPrivado } = require('../denuncias/canalDirecao');
 const { acharPorNomes } = require('../jornada/estrutura');
 const { hasPermissaoAdmin } = require('./validation');
 const { responderEfemero } = require('../hub/efemero');
+const ranksCargos = require('../ranks/cargos');
 
 const NOMES_CANAL_CONFERENCIA = ['bastidores-perfil', 'conferencia-perfil', 'bastidores-direcao'];
 const ORDEM_RANKS = VALORES_RANK_STAFF; // do menor ao maior; Ômega Champion no topo
@@ -102,31 +103,17 @@ async function enviarConferenciaStaff(guild, perfil, env = process.env) {
   return { enviado: true, motivo: 'ok', canalId: canal.id, mensagemId: msg?.id || null };
 }
 
-// Cargo de rank: um só, o maior entre x1/x2 confirmados. Resolve por env
-// (CARGO_<RANK>_ID, padrão do config) ou nome exato do cargo no servidor.
-function resolverCargoRank(guild, rankLabel, env = process.env) {
-  if (!guild || !rankLabel) return null;
-  const chave = rankLabel.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  const idEnv = String(env[`CARGO_${chave.toUpperCase()}_ID`] || '').trim() || null;
-  const roles = guild.roles?.cache;
-  if (!roles) return null;
-  if (idEnv && roles.get?.(idEnv)) return roles.get(idEnv);
-  const valores = typeof roles.values === 'function' ? Array.from(roles.values()) : Array.from(roles);
-  return valores.find((r) => r.name === rankLabel) || null;
+// Cargos de rank separados por eixo (decisão de Alex, 26/12/2026):
+// um cargo x1 e um cargo x2, aplicados separadamente; confirmar um eixo
+// nunca remove o cargo do outro. Ômega Champion existe nos dois eixos e
+// só a staff define. Sem cargo x1 resolvido ainda (frente Discord cria),
+// degrada honesto: registra e avisa, sem aplicar cargo errado.
+function resolverCargoRank(guild, rankLabel, eixo = 'x2', env = process.env) {
+  return ranksCargos.resolverCargoRank(guild, rankLabel, eixo, env);
 }
 
-async function aplicarCargoRank(guild, userId, rankLabel, env = process.env) {
-  const cargo = resolverCargoRank(guild, rankLabel, env);
-  if (!cargo) return { aplicado: false, motivo: 'cargo-nao-encontrado' };
-  const membro = await guild.members.fetch(userId).catch(() => null);
-  if (!membro?.roles) return { aplicado: false, motivo: 'membro-nao-encontrado' };
-  const outros = ORDEM_RANKS.filter((r) => r !== rankLabel)
-    .map((r) => resolverCargoRank(guild, r, env)).filter(Boolean)
-    .filter((r) => membro.roles.cache?.has?.(r.id));
-  if (outros.length) await membro.roles.remove(outros.map((r) => r.id));
-  await membro.roles.add(cargo.id);
-  return { aplicado: true, cargoId: cargo.id };
+async function aplicarCargoRank(guild, userId, rankLabel, eixo = 'x2', env = process.env) {
+  return ranksCargos.aplicarCargoRankEixo(guild, userId, rankLabel, eixo, env);
 }
 
 function criarHandlersConferencia(PerfilMembro) {
@@ -150,16 +137,18 @@ function criarHandlersConferencia(PerfilMembro) {
       };
     }
     await perfil.save();
-    let cargoTxt = '';
+    // Aplica o cargo deste eixo já na confirmação dele, sem tocar no outro.
+    const res = await aplicarCargoRank(interaction.guild, userId, rank, qual)
+      .catch(() => ({ aplicado: false, motivo: 'erro' }));
+    const cargoTxt = res.aplicado
+      ? ` Cargo **${rank} ${qual}** aplicado.`
+      : ` ⚠️ Cargo ${rank} ${qual} não aplicado (${res.motivo}) — rank confirmado fica gravado.`;
     if (completo) {
-      const maior = rankMaior(perfil.rankX1Confirmado, perfil.rankX2Confirmado);
-      const res = await aplicarCargoRank(interaction.guild, userId, maior).catch(() => ({ aplicado: false, motivo: 'erro' }));
-      cargoTxt = res.aplicado ? ` Cargo **${maior}** aplicado.` : ` ⚠️ Cargo ${maior} não aplicado (${res.motivo}).`;
       const user = await interaction.client?.users?.fetch?.(userId).catch(() => null);
-      await user?.send(`✅ Seu perfil foi conferido pela organização: Rank x1 **${perfil.rankX1Confirmado}**, Rank x2 **${perfil.rankX2Confirmado}**.${cargoTxt}`).catch(() => {});
+      await user?.send(`✅ Seu perfil foi conferido pela organização: Rank x1 **${perfil.rankX1Confirmado}**, Rank x2 **${perfil.rankX2Confirmado}**.`).catch(() => {});
     }
     return responderEfemero(interaction, {
-      content: `✅ Rank ${qual} confirmado: **${rank}**${completo ? `. Conferência completa.${cargoTxt}` : '. Falta confirmar o outro rank.'}`,
+      content: `✅ Rank ${qual} confirmado: **${rank}**.${cargoTxt}${completo ? ' Conferência completa.' : ' Falta confirmar o outro rank.'}`,
       embeds: [], components: []
     });
   }

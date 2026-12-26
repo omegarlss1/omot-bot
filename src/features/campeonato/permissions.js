@@ -1,5 +1,6 @@
 const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const config = require('../../config');
+const { eixoDoModo, eixoValido, resolverCargoRank } = require('../ranks/cargos');
 
 const PERMISSOES_LEITURA = [
   PermissionFlagsBits.ViewChannel,
@@ -43,9 +44,18 @@ function permBot(botUserId) {
   };
 }
 
-function permRank(rankKey) {
-  const id = config.campeonato.cargosRanks[rankKey];
-  if (!id) throw new Error(`[permissions] Cargo do rank ${rankKey} não configurado.`);
+// Cargo de rank do eixo do modo: x1 usa cargo x1, outros modos x2.
+// Sem cargo x1 resolvido ainda, retorna null (canal nasce sem esse
+// overwrite, sem quebrar a criação nem abrir pro cargo errado).
+function permRank(rankKey, modoOuEixo = 'x2', guild = null) {
+  const eixo = (modoOuEixo === 'x1' || modoOuEixo === 'x2') ? eixoValido(modoOuEixo) : eixoDoModo(modoOuEixo);
+  const mapa = eixo === 'x1' ? config.campeonato.cargosRanksX1 : config.campeonato.cargosRanksX2;
+  const id = mapa?.[rankKey] || resolverCargoRank(guild, rankKey, eixo)?.id || null;
+  if (!id) {
+    if (eixo === 'x2') throw new Error(`[permissions] Cargo do rank ${rankKey} não configurado.`);
+    console.warn(`[permissions] Cargo ${rankKey} x1 ainda não resolvido; canal sem overwrite de rank.`);
+    return null;
+  }
   return { id, allow: PERMISSOES_GERAL };
 }
 
@@ -77,12 +87,12 @@ async function criarCategoriaEvento(guild, evento, botUserId) {
   });
 }
 
-async function criarCanalGeral(guild, categoria, ranksSelecionados, evento, botUserId) {
+async function criarCanalGeral(guild, categoria, ranksSelecionados, evento, botUserId, modo = null) {
   const overwrites = [
     { id: guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
     permOrgao(),
     permBot(botUserId),
-    ...ranksSelecionados.map(permRank)
+    ...ranksSelecionados.map((r) => permRank(r, modo, guild)).filter(Boolean)
   ];
   return guild.channels.create({
     name: `📝‐geral‐${evento.sufixoNumero || ''}`.replace(/‐/g, '-'),
@@ -94,7 +104,7 @@ async function criarCanalGeral(guild, categoria, ranksSelecionados, evento, botU
   });
 }
 
-async function criarCanaisRank(guild, categoria, rank, evento, botUserId) {
+async function criarCanaisRank(guild, categoria, rank, evento, botUserId, modo = null) {
   const rankConfig = config.ranks.find((r) => r.key === rank);
   if (!rankConfig) throw new Error(`[permissions] Rank ${rank} não existe em config.ranks.`);
   const sufixo = evento.sufixoNumero || '';
@@ -103,8 +113,8 @@ async function criarCanaisRank(guild, categoria, rank, evento, botUserId) {
     { id: guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
     permOrgao(),
     permBot(botUserId),
-    permRank(rank)
-  ];
+    permRank(rank, modo, guild)
+  ].filter(Boolean);
 
   canais.avisos = await guild.channels.create({
     name: '📢・avisos',
@@ -114,8 +124,8 @@ async function criarCanaisRank(guild, categoria, rank, evento, botUserId) {
       { id: guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
       permOrgao(),
       permBot(botUserId),
-      permRank(rank)
-    ],
+      permRank(rank, modo, guild)
+    ].filter(Boolean),
     topic: `Avisos oficiais do campeonato ${rankConfig.label} - ${evento.nome}`,
     reason: `Canal de avisos ${rank} do evento ${evento.nome}`
   });
@@ -145,7 +155,7 @@ async function criarCanaisRank(guild, categoria, rank, evento, botUserId) {
   return canais;
 }
 
-async function recriarCanaisInscricoesPartidas(guild, categoriaId, rank, evento, botUserId) {
+async function recriarCanaisInscricoesPartidas(guild, categoriaId, rank, evento, botUserId, modo = null) {
   const rankConfig = config.ranks.find((r) => r.key === rank);
   if (!rankConfig) throw new Error(`[permissions] Rank ${rank} não existe em config.ranks.`);
   const sufixo = evento.sufixoNumero || '';
@@ -153,8 +163,8 @@ async function recriarCanaisInscricoesPartidas(guild, categoriaId, rank, evento,
     { id: guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
     permOrgao(),
     permBot(botUserId),
-    permRank(rank)
-  ];
+    permRank(rank, modo, guild)
+  ].filter(Boolean);
   const inscricoes = await guild.channels.create({
     name: '📝・inscricoes',
     type: ChannelType.GuildText,

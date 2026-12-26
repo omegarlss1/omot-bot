@@ -320,8 +320,8 @@ async function criarCanaisFases(guild, campeonato, formato, totalTimes, partidas
     { id: guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
     permOrgao(),
     permBot(botId),
-    permRank(campeonato.rank)
-  ];
+    permRank(campeonato.rank, campeonato.modo, guild)
+  ].filter(Boolean);
   const criados = {};
   for (const fase of fases) {
     const idSalvo = campeonato.canais?.fases?.[fase.key];
@@ -465,7 +465,9 @@ async function publicarPartidaDiscord(partidaId, client = clientPainelOrganizado
 
 async function atualizarBloqueioFase(partida, campeonato, canal, client) {
   const faseKey = partida.bracketMeta?.canalFase;
-  const cargoRank = config.campeonato.cargosRanks[campeonato.rank];
+  const { eixoDoModo, resolverCargoRank } = require('../ranks/cargos');
+  const cargoRank = resolverCargoRank(canal.guild, campeonato.rank, eixoDoModo(campeonato.modo))?.id
+    || (eixoDoModo(campeonato.modo) === 'x2' ? config.campeonato.cargosRanks[campeonato.rank] : null);
   if (!faseKey || !cargoRank || !canal.permissionOverwrites?.edit) return;
   const partidasFase = await Partida.find({
     campeonatoId: campeonato._id,
@@ -2457,7 +2459,7 @@ async function onSelectJogadoresTime(interaction) {
     const member = await interaction.guild.members.fetch(userId).catch(() => null);
     if (!member) continue;
     const perfil = await require('../../db/models/perfilMembro').findOne({ guildId: interaction.guild.id, userId });
-    const dados = validarInscricao({ member, perfil, ranksDisponiveis: [campeonato.rank] });
+    const dados = validarInscricao({ member, perfil, ranksDisponiveis: [campeonato.rank], modo: campeonato.modo });
     jogadores.push({
       userId,
       rankSnapshot: dados.capitaoRankSnapshot,
@@ -3783,7 +3785,8 @@ async function aplicarSelecaoRanksEvento(interaction, eventoId, ranks, aviso) {
         evento.categoriaId,
         rank,
         { nome: evento.nome, sufixoNumero },
-        botUserId
+        botUserId,
+        campeonato.modo
       );
       campeonato.canais.inscricoes = canais.inscricoes.id;
       campeonato.canais.partidas = null;
@@ -3813,7 +3816,7 @@ async function aplicarSelecaoRanksEvento(interaction, eventoId, ranks, aviso) {
       const categoria = await interaction.guild.channels.fetch(evento.categoriaId);
       if (!categoria) throw new Error('Categoria do evento não encontrada no servidor.');
       campeonato.canais = Object.fromEntries(Object.entries(
-        await criarCanaisRank(interaction.guild, categoria, rank, { nome: evento.nome, sufixoNumero }, botUserId)
+        await criarCanaisRank(interaction.guild, categoria, rank, { nome: evento.nome, sufixoNumero }, botUserId, modelo.modo)
       ).map(([chave, canal]) => [chave, canal.id]));
       await campeonato.save();
       const publicado = await publicarPaineisCampeonato(interaction.guild, campeonato);
@@ -3880,7 +3883,7 @@ async function aplicarSelecaoRanksEvento(interaction, eventoId, ranks, aviso) {
         { id: interaction.guild.roles.everyone.id, deny: PERMISSOES_LEITURA },
         permOrgao(),
         permBot(botUserId),
-        ...ranks.map(permRank)
+        ...ranks.map((r) => permRank(r, campeonatosAtivos[0]?.modo, interaction.guild)).filter(Boolean)
       ], `Ranks atualizados no evento ${evento.nome}`);
     }
   }

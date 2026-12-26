@@ -95,14 +95,14 @@ test('conferência posta perfil completo + 2 prints só em canal privado', async
   assert.equal(aberto.enviados.length, 0); // nunca posta perfil completo em canal aberto
 });
 
-test('staff confirma x1+x2 (Ômega Champion), grava e aplica um cargo de rank', async () => {
+test('staff confirma x1+x2 (Ômega Champion), grava e aplica um cargo por eixo', async () => {
   const perfil = { ...perfilFake, conferenciaPerfil: { estado: 'pendente' }, save: async () => {} };
   const Perfil = { findOne: async () => perfil };
   const { onStaffRankConfirmado, onStaffPedirPrintNovo } = conf.criarHandlersConferencia(Perfil);
   const cargosMembro = new Set(['r-diamante']);
   const roles = new Map([
-    ['r-diamante', { id: 'r-diamante', name: 'Diamante' }],
-    ['r-omega', { id: 'r-omega', name: 'Ômega Champion' }]
+    ['r-diamante', { id: 'r-diamante', name: 'Diamante x2' }],
+    ['r-omega', { id: 'r-omega', name: 'Ômega Champion x1' }]
   ]);
   const membro = { roles: {
     cache: { has: (id) => cargosMembro.has(id) },
@@ -123,7 +123,7 @@ test('staff confirma x1+x2 (Ômega Champion), grava e aplica um cargo de rank', 
   assert.equal(perfil.rankX2Confirmado, 'Diamante');
   await onStaffRankConfirmado({ ...base, customId: 'staff_rank_x1_42', values: ['Ômega Champion'] });
   assert.equal(perfil.conferenciaPerfil.estado, 'confirmado');
-  assert.deepEqual([...cargosMembro], ['r-omega']); // um cargo só, o maior
+  assert.deepEqual([...cargosMembro].sort(), ['r-diamante', 'r-omega']); // um cargo por eixo
 
   await onStaffPedirPrintNovo({ ...base, customId: 'staff_print_novo_42' });
   assert.equal(perfil.conferenciaPerfil.estado, 'print-novo');

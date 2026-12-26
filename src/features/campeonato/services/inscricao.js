@@ -111,7 +111,7 @@ async function adicionarJogadorAoTime({ guild, campeonato, time, capitaoId, memb
   if (await jogadorJaInscrito(campeonato._id, member.id, guild?.id || campeonato.guildId)) throw new InscricaoError('Este jogador já está inscrito neste campeonato.', 'INSCRICAO_DUPLICADA');
   await garantirSemLimitacao(guild.id, [member.id]);
   const perfil = await PerfilMembro.findOne({ guildId: guild.id, userId: member.id });
-  const dados = validarInscricao({ member, perfil, ranksDisponiveis: [campeonato.rank] });
+  const dados = validarInscricao({ member, perfil, ranksDisponiveis: [campeonato.rank], modo: campeonato.modo });
   time.jogadores.push({
     userId: member.id,
     rankSnapshot: dados.capitaoRankSnapshot,
@@ -129,10 +129,10 @@ async function adicionarJogadorAoTime({ guild, campeonato, time, capitaoId, memb
   return time;
 }
 
-async function obterCapitaoInfo(member, perfil) {
+async function obterCapitaoInfo(member, perfil, modo = null) {
   return {
     userId: member.id,
-    rankSnapshot: perfil.rankX1 || perfil.rankX2 || perfil.picoRank,
+    rankSnapshot: require('../validators/inscricao').rankDoPerfil(perfil, require('../../ranks/cargos').eixoDoModo(modo)),
     nickSnapshot: perfil.nick_principal,
     isSubstituto: false,
     isCapitao: true,
@@ -165,10 +165,11 @@ async function inscreverCapitao({ guild, member, campeonato, nomeTime }) {
   const dadosCapitao = validarInscricao({
     member,
     perfil,
-    ranksDisponiveis: campeonato.rank ? [campeonato.rank] : (campeonato.ranksSelecionados || [])
+    ranksDisponiveis: campeonato.rank ? [campeonato.rank] : (campeonato.ranksSelecionados || []),
+    modo: campeonato.modo
   });
 
-  const capitao = await obterCapitaoInfo(member, perfil);
+  const capitao = await obterCapitaoInfo(member, perfil, campeonato.modo);
   const totalTimes = await Time.countDocuments({ campeonatoId: campeonato._id });
   console.log(`[Limite] totalTimes=${totalTimes} limite=${campeonato.limiteInscricoes} campeonatoId=${campeonato._id}`);
   if (!campeonato.baseadoEmInscricoes && campeonato.limiteInscricoes) {
@@ -244,11 +245,12 @@ async function inscreverTimeCompleto({ guild, campeonato, capitao, nickCapitao, 
   const dadosCapitao = validarInscricao({
     member: capitao,
     perfil: perfilCapitao,
-    ranksDisponiveis: campeonato.rank ? [campeonato.rank] : (campeonato.ranksSelecionados || [])
+    ranksDisponiveis: campeonato.rank ? [campeonato.rank] : (campeonato.ranksSelecionados || []),
+    modo: campeonato.modo
   });
   const jogadoresTime = [{
     userId: capitao.id,
-    rankSnapshot: perfilCapitao.rankX1 || perfilCapitao.rankX2 || perfilCapitao.picoRank,
+    rankSnapshot: dadosCapitao.capitaoRankSnapshot,
     nickSnapshot: String(nickCapitao).trim(),
     isSubstituto: false,
     isCapitao: true,

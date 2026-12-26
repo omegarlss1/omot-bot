@@ -77,7 +77,7 @@ async function criarEvento(guild, parametros) {
   evento.categoriaId = categoria.id;
   await evento.save();
 
-  const canalGeral = await criarCanalGeral(guild, categoria, parametros.ranksSelecionados, { nome: evento.nome, sufixoNumero: sufixo }, botUserId);
+  const canalGeral = await criarCanalGeral(guild, categoria, parametros.ranksSelecionados, { nome: evento.nome, sufixoNumero: sufixo }, botUserId, parametros.modo);
 
   const campeonatos = [];
   for (const rank of parametros.ranksSelecionados) {
@@ -99,7 +99,7 @@ async function criarEvento(guild, parametros) {
       simultaneo: parametros.simultaneo !== false,
       fasesFinaisSequenciais: parametros.fasesFinaisSequenciais || 'semi-final'
     });
-    const canais = await criarCanaisRank(guild, categoria, rank, { nome: evento.nome, sufixoNumero: sufixo }, botUserId);
+    const canais = await criarCanaisRank(guild, categoria, rank, { nome: evento.nome, sufixoNumero: sufixo }, botUserId, parametros.modo);
     camp.canais = {
       inscricoes: canais.inscricoes.id,
       organizador: canais.organizador.id,
