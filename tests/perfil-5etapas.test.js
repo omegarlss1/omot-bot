@@ -372,3 +372,50 @@ test('finalizar defere antes do banco e nunca trava sem tela honesta', () => {
   const client = fs.readFileSync(path.join(__dirname, '..', 'src/bot/client.js'), 'utf8');
   assert.match(client, /Partials\.Message/);
 });
+
+// ─── Revalidação seletiva de rank (correção Alex 26/12/2026) ───────────────
+test('editar sem mudar rank não posta; mudar só x1/x2 confere só esse eixo', async () => {
+  const validado = {
+    rankX1: 'Bronze', rankX2: 'Diamante',
+    rankX1Confirmado: 'Bronze', rankX2Confirmado: 'Diamante',
+    conferenciaPerfil: { estado: 'confirmado', mensagemId: 'm0' }
+  };
+  assert.deepEqual(conf.eixosParaConferir(validado, 'Bronze', 'Diamante'), []);
+  assert.deepEqual(conf.eixosParaConferir(validado, 'Prata', 'Diamante'), ['x1']);
+  assert.deepEqual(conf.eixosParaConferir(validado, 'Bronze', 'Champion'), ['x2']);
+  assert.deepEqual(conf.eixosParaConferir(validado, 'Prata', 'Champion'), ['x1', 'x2']);
+  assert.deepEqual(conf.eixosParaConferir(null, 'Bronze', 'Diamante'), ['x1', 'x2']);
+  // Pendente já postada não duplica; pendente sem mensagem tenta postar.
+  const pendente = { rankX1: 'Bronze', rankX2: 'Diamante', rankX1Confirmado: null, rankX2Confirmado: null, conferenciaPerfil: { estado: 'pendente', mensagemId: 'm1' } };
+  assert.deepEqual(conf.eixosParaConferir(pendente, 'Bronze', 'Diamante'), []);
+  assert.deepEqual(conf.eixosParaConferir({ ...pendente, conferenciaPerfil: { estado: 'pendente', mensagemId: null } }, 'Bronze', 'Diamante'), ['x1', 'x2']);
+
+  // Postagem seletiva: só seletor/print do eixo mudado, intacto citado.
+  const { guild, enviados } = guildFake();
+  const perfil = { ...perfilFake, rankX1: 'Prata', rankX2Confirmado: 'Diamante' };
+  const res = await conf.enviarConferenciaStaff(guild, perfil, {}, ['x1']);
+  assert.equal(res.enviado, true);
+  assert.equal(enviados[0].files.length, 1);
+  assert.equal(enviados[0].files[0].name, 'print-perfil-jogo-x1.png');
+  const ids = enviados[0].components.flatMap((r) => r.components.map((c) => c.data.custom_id));
+  assert.deepEqual(ids, ['staff_rank_x1_42', 'staff_print_novo_x1_42']);
+  assert.match(enviados[0].embeds[0].data.description, /Rank x2 já validado/);
+
+  // Pedir print novo num eixo só não apaga print/validação do outro.
+  const perfil2 = { ...perfilFake, rankX1Confirmado: null, rankX2Confirmado: 'Diamante', conferenciaPerfil: { estado: 'pendente' }, save: async () => {} };
+  const { onStaffPedirPrintNovo } = conf.criarHandlersConferencia({ findOne: async () => perfil2 });
+  await onStaffPedirPrintNovo({
+    customId: 'staff_print_novo_x1_42', guildId: 'g1', user: { id: '7' },
+    member: { permissions: { has: () => true }, roles: { cache: new Map() } },
+    client: { users: { fetch: async () => ({ send: async () => {} }) } },
+    reply: async () => {}, update: async () => {}, deferred: false, replied: false
+  });
+  assert.equal(perfil2.printsRank.x1.url, null);
+  assert.equal(perfil2.printsRank.x2.url, 'https://x/2.png');
+  assert.equal(perfil2.rankX2Confirmado, 'Diamante');
+
+  // Finalizar usa a regra: sem eixos não posta nem reseta conferência.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/features/perfil/interactions.js'), 'utf8');
+  assert.match(src, /eixosParaConferir\(perfilAtual, rankX1, rankX2\)/);
+  assert.match(src, /sem-mudanca-de-rank/);
+});

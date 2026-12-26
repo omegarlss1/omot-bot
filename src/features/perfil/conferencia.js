@@ -53,7 +53,28 @@ async function resolverCanalConferencia(guild, env = process.env) {
 
 function textoOuTraco(v) { return v ? String(v) : '—'; }
 
-function embedPerfilCompleto(perfil) {
+// Revalidação seletiva (correção Alex 26/12/2026): rank já validado só
+// volta para conferência se o player MUDAR o Rank x1 e/ou x2 ao editar.
+// Editar outros campos mantém validação e cargos; mudar só um eixo
+// confere só esse eixo, sem derrubar o outro.
+function eixosParaConferir(perfilAtual, rankX1, rankX2) {
+  if (!perfilAtual) return ['x1', 'x2'];
+  const estado = perfilAtual.conferenciaPerfil?.estado;
+  const jaPostada = estado === 'pendente' && Boolean(perfilAtual.conferenciaPerfil?.mensagemId);
+  const eixos = [];
+  for (const [eixo, novo, declarado, confirmado] of [
+    ['x1', rankX1, perfilAtual.rankX1, perfilAtual.rankX1Confirmado],
+    ['x2', rankX2, perfilAtual.rankX2, perfilAtual.rankX2Confirmado]
+  ]) {
+    if (novo !== declarado) { eixos.push(eixo); continue; } // mudou: reconfere
+    if (confirmado) continue; // validado e não mudou: mantém
+    if (jaPostada) continue; // já aguardando a organização: não duplica
+    eixos.push(eixo); // nunca confirmado nem postado
+  }
+  return eixos;
+}
+
+function embedPerfilCompleto(perfil, eixos = ['x1', 'x2']) {
   const mesAno = perfil.anoNascimento
     ? `${perfil.mesNascimento ? `${String(perfil.mesNascimento).padStart(2, '0')}/` : ''}${perfil.anoNascimento}` : '—';
   return new EmbedBuilder()
@@ -65,7 +86,9 @@ function embedPerfilCompleto(perfil) {
       `**2.** Nick principal: **${textoOuTraco(perfil.nick_principal)}** · Rank x1 declarado: **${textoOuTraco(perfil.rankX1)}** · Rank x2 declarado: **${textoOuTraco(perfil.rankX2)}**`,
       `**3.** Bio: ${textoOuTraco(perfil.bio)} · Controle: ${textoOuTraco(perfil.input)} · Especificação: ${textoOuTraco(perfil.controleTipo)}`,
       `**4.** Clã atual: ${textoOuTraco(perfil.claAtual)} · Clãs anteriores: ${textoOuTraco((perfil.clasAnteriores || []).join(', '))}`,
-      `**5.** Prints anexados: tags de rank nos títulos (comprova x2) e perfil do jogo (comprova x1).`,
+      `**5.** Prints anexados: ${eixos.map((e) => e === 'x2' ? 'tags de rank nos títulos (comprova x2)' : 'perfil do jogo (comprova x1)').join(' e ')}.`,
+      ...['x1', 'x2'].filter((e) => !eixos.includes(e)).map((e) =>
+        `Rank ${e} já validado (**${textoOuTraco(e === 'x1' ? perfil.rankX1Confirmado : perfil.rankX2Confirmado)}**) — não mudou, validação e cargo mantidos, sem reconferir.`),
       perfil.picoRank ? `Pico histórico (legado): ${perfil.picoRank}` : null,
       (perfil.tiktok || perfil.instagram) ? `Redes: TikTok ${textoOuTraco(perfil.tiktok)} · Instagram ${textoOuTraco(perfil.instagram)}` : null,
       '',
@@ -74,31 +97,31 @@ function embedPerfilCompleto(perfil) {
     .setFooter({ text: 'Perfil completo só neste canal privado da organização (LGPD)' });
 }
 
-function componentesConferencia(userId) {
+function componentesConferencia(userId, eixos = ['x1', 'x2']) {
   const opcoes = VALORES_RANK_STAFF.map((r) => ({ label: r, value: r }));
-  return [
-    new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
-      .setCustomId(`staff_rank_x1_${userId}`).setPlaceholder('Rank x1 confirmado').addOptions(opcoes)),
-    new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
-      .setCustomId(`staff_rank_x2_${userId}`).setPlaceholder('Rank x2 confirmado').addOptions(opcoes)),
-    new ActionRowBuilder().addComponents(new ButtonBuilder()
-      .setCustomId(`staff_print_novo_${userId}`).setLabel('Print não comprova — pedir print novo')
-      .setStyle(ButtonStyle.Danger))
-  ];
+  const rows = eixos.map((eixo) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+    .setCustomId(`staff_rank_${eixo}_${userId}`).setPlaceholder(`Rank ${eixo} confirmado`).addOptions(opcoes)));
+  // Um eixo só: o pedir-print-novo carrega o eixo para limpar só ele.
+  const printNovoId = eixos.length === 1
+    ? `staff_print_novo_${eixos[0]}_${userId}` : `staff_print_novo_${userId}`;
+  rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder()
+    .setCustomId(printNovoId).setLabel('Print não comprova — pedir print novo')
+    .setStyle(ButtonStyle.Danger)));
+  return rows;
 }
 
-async function enviarConferenciaStaff(guild, perfil, env = process.env) {
+async function enviarConferenciaStaff(guild, perfil, env = process.env, eixos = ['x1', 'x2']) {
   const { canal, motivo } = await resolverCanalConferencia(guild, env);
   if (!canal) {
     console.warn(`[perfil] conferência não postada: canal da organização ${motivo}.`);
     return { enviado: false, motivo };
   }
   const files = [];
-  if (perfil.printsRank?.x2?.url) files.push({ attachment: perfil.printsRank.x2.url, name: 'print-tags-rank-x2.png' });
-  if (perfil.printsRank?.x1?.url) files.push({ attachment: perfil.printsRank.x1.url, name: 'print-perfil-jogo-x1.png' });
+  if (eixos.includes('x2') && perfil.printsRank?.x2?.url) files.push({ attachment: perfil.printsRank.x2.url, name: 'print-tags-rank-x2.png' });
+  if (eixos.includes('x1') && perfil.printsRank?.x1?.url) files.push({ attachment: perfil.printsRank.x1.url, name: 'print-perfil-jogo-x1.png' });
   const msg = await canal.send({
-    embeds: [embedPerfilCompleto(perfil)],
-    components: componentesConferencia(perfil.userId),
+    embeds: [embedPerfilCompleto(perfil, eixos)],
+    components: componentesConferencia(perfil.userId, eixos),
     files
   });
   return { enviado: true, motivo: 'ok', canalId: canal.id, mensagemId: msg?.id || null };
@@ -158,15 +181,20 @@ function criarHandlersConferencia(PerfilMembro) {
     if (!hasPermissaoAdmin(interaction.member) && !ehStaffConferencia(interaction.member)) {
       return responderEfemero(interaction, { content: 'Só a organização pede print novo.', embeds: [], components: [] });
     }
-    const m = interaction.customId.match(/^staff_print_novo_(\d+)$/);
+    const m = interaction.customId.match(/^staff_print_novo_(?:(x1|x2)_)?(\d+)$/);
     if (!m) return;
-    const userId = m[1];
+    const eixos = m[1] ? [m[1]] : ['x1', 'x2'];
+    const userId = m[2];
     const perfil = await PerfilMembro.findOne({ guildId: interaction.guildId, userId });
     if (!perfil) return responderEfemero(interaction, { content: 'Perfil não encontrado.', embeds: [], components: [] });
+    // Só o(s) eixo(s) desta conferência: print/validação do outro ficam.
+    const printsAtuais = perfil.printsRank?.toObject?.() || perfil.printsRank || {};
     perfil.printsRank = {
-      x1: { url: null, recebidoEm: null, consentimentoEm: null },
-      x2: { url: null, recebidoEm: null, consentimentoEm: null }
+      x1: eixos.includes('x1') ? { url: null, recebidoEm: null, consentimentoEm: null } : (printsAtuais.x1 || { url: null, recebidoEm: null, consentimentoEm: null }),
+      x2: eixos.includes('x2') ? { url: null, recebidoEm: null, consentimentoEm: null } : (printsAtuais.x2 || { url: null, recebidoEm: null, consentimentoEm: null })
     };
+    if (eixos.includes('x1')) perfil.rankX1Confirmado = null;
+    if (eixos.includes('x2')) perfil.rankX2Confirmado = null;
     perfil.conferenciaPerfil = {
       ...(perfil.conferenciaPerfil?.toObject?.() || perfil.conferenciaPerfil || {}),
       estado: 'print-novo', conferidoPor: interaction.user.id, conferidoEm: new Date()
@@ -181,7 +209,7 @@ function criarHandlersConferencia(PerfilMembro) {
 }
 
 module.exports = {
-  NOMES_CANAL_CONFERENCIA, ORDEM_RANKS, rankMaior, resolverCanalConferencia,
+  NOMES_CANAL_CONFERENCIA, ORDEM_RANKS, rankMaior, eixosParaConferir, resolverCanalConferencia,
   embedPerfilCompleto, componentesConferencia, enviarConferenciaStaff,
   resolverCargoRank, aplicarCargoRank, criarHandlersConferencia
 };

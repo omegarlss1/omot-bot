@@ -26,7 +26,7 @@ const {
   FICHA_MODAL_STEPS,
   TITULOS_ETAPAS_PERFIL
 } = require('./constants');
-const { enviarConferenciaStaff, criarHandlersConferencia } = require('./conferencia');
+const { enviarConferenciaStaff, criarHandlersConferencia, eixosParaConferir } = require('./conferencia');
 
 const {
   normalizarOpcaoPermitida,
@@ -566,10 +566,20 @@ async function salvarConcluirFichaInterno(interaction) {
     x1: { url: dados.print_x1_url, recebidoEm: agora, consentimentoEm: dados.print_x1_consentimento ? new Date(dados.print_x1_consentimento) : (perfilAtual?.printsRank?.x1?.consentimentoEm || agora) },
     x2: { url: dados.print_x2_url, recebidoEm: agora, consentimentoEm: dados.print_x2_consentimento ? new Date(dados.print_x2_consentimento) : (perfilAtual?.printsRank?.x2?.consentimentoEm || agora) }
   };
-  dadosPerfil.conferenciaPerfil = { estado: 'pendente', enviadoEm: agora, canalId: null, mensagemId: null, conferidoPor: null, conferidoEm: null };
+  // Revalidação seletiva (Alex 26/12/2026): editar sem mudar rank NÃO
+  // reenvia conferência; mudar só x1/x2 confere só esse eixo. Eixo
+  // intacto mantém validação (rank*Confirmado não é tocado) e cargo.
+  const eixosConferencia = eixosParaConferir(perfilAtual, rankX1, rankX2);
+  if (perfilAtual && rankX1 !== perfilAtual.rankX1) dadosPerfil.rankX1Confirmado = null;
+  if (perfilAtual && rankX2 !== perfilAtual.rankX2) dadosPerfil.rankX2Confirmado = null;
+  if (eixosConferencia.length) {
+    dadosPerfil.conferenciaPerfil = { estado: 'pendente', enviadoEm: agora, canalId: null, mensagemId: null, conferidoPor: null, conferidoEm: null };
+  }
   const perfilSalvo = await PerfilMembro.findOneAndUpdate({ guildId: interaction.guildId, userId: interaction.user.id }, { $set: dadosPerfil }, { upsert: true, new: true });
-  const conferencia = await enviarConferenciaStaff(interaction.guild, perfilSalvo?.toObject ? perfilSalvo.toObject() : dadosPerfil)
-    .catch(() => ({ enviado: false, motivo: 'erro-envio' }));
+  const conferencia = eixosConferencia.length
+    ? await enviarConferenciaStaff(interaction.guild, perfilSalvo?.toObject ? perfilSalvo.toObject() : dadosPerfil, process.env, eixosConferencia)
+      .catch(() => ({ enviado: false, motivo: 'erro-envio' }))
+    : { enviado: false, motivo: 'sem-mudanca-de-rank' };
   if (conferencia.enviado) {
     await PerfilMembro.updateOne({ guildId: interaction.guildId, userId: interaction.user.id },
       { $set: { 'conferenciaPerfil.canalId': conferencia.canalId, 'conferenciaPerfil.mensagemId': conferencia.mensagemId } }).catch(() => {});
@@ -592,7 +602,13 @@ async function salvarConcluirFichaInterno(interaction) {
   );
 
   return responderFichaNoPainel(interaction, {
-    content: `🎉 **Perfil salvo!** ${conferencia.enviado ? 'Ele caiu no canal privado da organização para conferência dos ranks — você é avisado no privado quando confirmarem.' : 'A conferência dos ranks ficou pendente para a organização (canal privado ainda não configurado).'}\nEscolha abaixo os avisos que quer receber quando chamarem pro time:`,
+    content: `🎉 **Perfil salvo!** ${!eixosConferencia.length
+      ? 'Seus ranks não mudaram: validação e cargos mantidos, sem nova conferência.'
+      : conferencia.enviado
+        ? (eixosConferencia.length === 1
+          ? `Só o Rank ${eixosConferencia[0]} mudou: caiu no canal privado da organização para conferência só dele — o outro rank segue validado. Você é avisado no privado quando confirmarem.`
+          : 'Ele caiu no canal privado da organização para conferência dos ranks — você é avisado no privado quando confirmarem.')
+        : 'A conferência dos ranks ficou pendente para a organização (canal privado ainda não configurado).'}\nEscolha abaixo os avisos que quer receber quando chamarem pro time:`,
     embeds: [],
     components: [selectCargos, new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('btn_ver_perfil').setLabel('Ver meu perfil').setEmoji('👤').setStyle(ButtonStyle.Primary))]
   });
