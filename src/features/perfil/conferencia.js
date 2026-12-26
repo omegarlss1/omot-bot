@@ -16,6 +16,7 @@ const { VALORES_RANK_STAFF } = require('./constants');
 const { canalEhPrivado } = require('../denuncias/canalDirecao');
 const { acharPorNomes } = require('../jornada/estrutura');
 const { hasPermissaoAdmin } = require('./validation');
+const { ehStaffConferencia } = require('../staff/direcao');
 const { responderEfemero } = require('../hub/efemero');
 const ranksCargos = require('../ranks/cargos');
 
@@ -118,7 +119,7 @@ async function aplicarCargoRank(guild, userId, rankLabel, eixo = 'x2', env = pro
 
 function criarHandlersConferencia(PerfilMembro) {
   async function onStaffRankConfirmado(interaction) {
-    if (!hasPermissaoAdmin(interaction.member)) {
+    if (!hasPermissaoAdmin(interaction.member) && !ehStaffConferencia(interaction.member)) {
       return responderEfemero(interaction, { content: 'Só a organização confirma rank.', embeds: [], components: [] });
     }
     const m = interaction.customId.match(/^staff_rank_(x1|x2)_(\d+)$/);
@@ -154,7 +155,7 @@ function criarHandlersConferencia(PerfilMembro) {
   }
 
   async function onStaffPedirPrintNovo(interaction) {
-    if (!hasPermissaoAdmin(interaction.member)) {
+    if (!hasPermissaoAdmin(interaction.member) && !ehStaffConferencia(interaction.member)) {
       return responderEfemero(interaction, { content: 'Só a organização pede print novo.', embeds: [], components: [] });
     }
     const m = interaction.customId.match(/^staff_print_novo_(\d+)$/);
